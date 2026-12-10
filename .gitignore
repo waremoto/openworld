@@ -19,7 +19,8 @@ qa-artifacts/
 # Playwright MCP session logs: browser consoles can carry tokens in URLs.
 .playwright-mcp/
 # Local Claude Code settings and preview configs.
-.claude/
+# OPENWORLD: .claude holds the Orkest harness and the unattended runner's trusted policy; only local state stays ignored
+.claude/settings.local.json
 .DS_Store
 pinokio/ENVIRONMENT
 pinokio/.installed
@@ -29,3 +30,30 @@ changelog.d/.assembling/
 
 # Fork-only package boundary additions (npm run check:boundaries -- --local).
 scripts/package-boundaries.local.json
+
+# Orkest harness
+# Engine hook activation — live wiring is machine-local, reconciled from the tracked examples
+# (.claude/settings.example.json, .codex/hooks.example.json) by bin/orkest-init and Update.
+# Delete these two lines if your team wants the live wiring committed instead.
+.claude/settings.local.json
+.codex/hooks.json
+# Hook logs (rotated daily under .claude/logs/hooks/YYYY-MM-DD.log) — keep the dir, ignore the logs
+.claude/logs/*
+!.claude/logs/hooks
+.claude/logs/hooks/*
+!.claude/logs/hooks/.gitkeep
+# run-impl session locks (sibling to *-IMPL.md)
+.*-IMPL.lock
+# /handoff ephemeral session resumes — keep the dir + README, ignore the rest
+docs/handoffs/*
+!docs/handoffs/.gitkeep
+!docs/handoffs/README.md
+# ghostdev-hooks reconcile backups of live engine wiring
+*.ghostdev-bak
+# Orkest runtime compatibility and ephemeral continuation state
+.*-ORK.lock
+*.orkest-bak
+docs/orkest/handoffs/*
+!docs/orkest/handoffs/.gitkeep
+!docs/orkest/handoffs/README.md
+bin/__pycache__/

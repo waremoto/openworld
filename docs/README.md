@@ -1,0 +1,28 @@
+# docs/ — {project-name} documentation
+
+Start with [CONTEXT](CONTEXT.md): state, decisions and current sprint.
+
+| Document | Purpose |
+|---|---|
+| [TODO](TODO.md) | Current sprint |
+| [BACKLOG](BACKLOG.md) | Deferred work |
+| [Protocol](DOCS-PROTOCOL.md) | Canonical methodology pointer and local rules |
+| [LOGBOOK](orkest/LOGBOOK.md) | Append-only four-section session history |
+| [ORK template](orkest/ORK.template.md) | Grounded feature tracker scaffold |
+
+## Live trackers
+
+Trackers live at `orkest/<topic>.imp.md` (lowercase DESCRIPTION_NAME), with
+matching ID/frontmatter/H1; older `orkest/*-ORK.md` trackers remain readable.
+Index them here as created. Completed trackers move to orkest/done; planned and
+parked trackers remain distinct. Source evidence and actual tests establish state.
+
+| Tracker | State | Description |
+|---|---|---|
+
+## Product documentation
+
+Reference describes the verified current system; research describes possibilities;
+design records intended architecture; archive preserves settled history. Product
+docs remain in docs/. Harness history, trackers, handoffs, QA and procedures live
+in docs/orkest/. Existing legacy paths remain readable until safe migration commits.
