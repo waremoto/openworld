@@ -106,7 +106,7 @@ _(none yet)_
 > requires:
 >   skip_budget: 0
 
-- [ ] OW-1.3.1 — `apps/server`: WebSocket match state machine for a 5-round Classic or Country Rush match (start, round clue, guess, score, reveal, total) validated with proto; tested with a real ws client. (GOAL 5)
+- [x] OW-1.3.1 — `apps/server`: WebSocket match state machine for a 5-round Classic or Country Rush match (start, round clue, guess, score, reveal, total) validated with proto; tested with a real ws client. (GOAL 5) — evidence: npx --prefix game vitest run --root game --no-color: 11/11 passed, skipped=0, output sha256=b6ffc30198339c2459c06a247df496177b51986f40128e7b8ec888993b488609
 - [ ] OW-1.3.2 — Leak test over the whole fixture pool for both minigames: public clue and every message before reveal contain no coordinates, image ids, source URLs or EXIF; served images carry no metadata. (GOAL 6, done-when 5)
 
 ### Phase 4 — Bots, AI tag, simulation
