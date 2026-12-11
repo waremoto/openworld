@@ -163,3 +163,19 @@ Verification: `node --test game/tests/workspace.test.ts` for 1.1; `npx vitest ru
 `cd game && npm test`.
 
 Exact owned files: `game`.
+
+## Plan — 1
+
+Phase 1 plan. Inventory (all new, under game/): root package.json (workspaces, scripts), tsconfig.base.json, vitest.config.ts,
+.gitignore, package-lock.json, tests/workspace.test.ts (node:test, red before any dependency exists), six workspace package.json
+stubs (packages/core, packages/proto, apps/server, apps/web, apps/bots, apps/ingest) with tsconfig files; core src
+(types.ts, rng.ts, geo.ts, classic.ts, country.ts, countries.ts, registry.ts, index.ts) and core tests (classic, country,
+purity); docs/recon.md and tests/recon.test.ts.
+Sibling guard: no routes/adapters yet; the registry of minigames is the one catalog, tests assert membership of classic and
+country (not a count).
+Order: 1.1 scaffold (node --test red), 1.2 Classic (vitest red: missing module), 1.3 Country Rush, 1.4 purity test (red: a
+planted fixture violation is not flagged until the scanner exists), 1.5 recon (red: recon.md absent).
+Verification: `node --test game/tests/workspace.test.ts` for 1.1; `npx vitest run <file>` inside game/ for the rest; phase gate
+`cd game && npm test`.
+
+Exact owned files: `game/.gitignore`, `game/apps/bots/package.json`, `game/apps/bots/src/index.ts`, `game/apps/bots/tsconfig.json`, `game/apps/ingest/package.json`, `game/apps/ingest/src/index.ts`, `game/apps/ingest/tsconfig.json`, `game/apps/server/package.json`, `game/apps/server/src/index.ts`, `game/apps/server/tsconfig.json`, `game/apps/web/package.json`, `game/apps/web/src/index.ts`, `game/apps/web/tsconfig.json`, `game/docs/recon.md`, `game/package-lock.json`, `game/package.json`, `game/packages/core/package.json`, `game/packages/core/src/classic.ts`, `game/packages/core/src/countries.ts`, `game/packages/core/src/country.ts`, `game/packages/core/src/geo.ts`, `game/packages/core/src/index.ts`, `game/packages/core/src/registry.ts`, `game/packages/core/src/rng.ts`, `game/packages/core/src/types.ts`, `game/packages/core/test/classic.test.ts`, `game/packages/core/test/country.test.ts`, `game/packages/core/test/purity.test.ts`, `game/packages/core/test/rng.test.ts`, `game/packages/core/tsconfig.json`, `game/packages/proto/package.json`, `game/packages/proto/src/index.ts`, `game/packages/proto/tsconfig.json`, `game/tests/recon.test.ts`, `game/tests/workspace.test.ts`, `game/tsconfig.base.json`, `game/vitest.config.ts`.
