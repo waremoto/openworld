@@ -88,7 +88,7 @@ _(none yet)_
 - [x] OW-1.1.2 — Core: `Minigame` interface, seeded PRNG, Classic Pin Drop rounds and haversine scoring 0–5000; same seed gives the same 5 rounds, perfect guess 5000. `game/packages/core/src/*`, tests in `game/packages/core/test/`. (GOAL 3, done-when 3) — evidence: npx --prefix game vitest run --root game --no-color: 3/3 passed, skipped=0, output sha256=b86e98be61ffc9fd5b456947037ffe3f92d032452e54fea58f069f6af97e1675
 - [x] OW-1.1.3 — Core: Country Rush (country list, right country scores, wrong scores per rule) registered beside Classic. (GOAL 3, done-when 3) — evidence: npx --prefix game vitest run --root game --no-color: 4/4 passed, skipped=0, output sha256=2c9c1b1bc3812b5d4c3a301a103bf6de43fdc1cf34d67f40a5ebfb9df4c7789d
 - [x] OW-1.1.4 — Purity test: fails when `packages/core/src` imports a Node built-in, DOM global or network API; proves it catches a planted violation. (done-when 4) — evidence: npx --prefix game vitest run --root game --no-color: 5/5 passed, skipped=0, output sha256=8058be963fc2713735f3f3150c8dbf71579e80c648983df784d2022fcdaf7c1f
-- [ ] OW-1.1.5 — `game/docs/recon.md` with a go/no-go/later verdict, link and reason per source, plus the never-ship list; a test checks every required source is covered. (GOAL 1, done-when 2)
+- [x] OW-1.1.5 — `game/docs/recon.md` with a go/no-go/later verdict, link and reason per source, plus the never-ship list; a test checks every required source is covered. (GOAL 1, done-when 2) — evidence: npx --prefix game vitest run --root game --no-color: 6/6 passed, skipped=0, output sha256=7475c0bd86d0043949edb9612f812a8b3f05daec4101daf9352defaddd5d9e9b
 
 ### Phase 2 — Proto, ingest, fixture pool
 
