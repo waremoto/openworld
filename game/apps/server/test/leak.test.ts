@@ -21,10 +21,16 @@ function numbers(value: unknown, out: number[] = []): number[] {
 export function findLeaks(frame: string, clue: PoolClue): string[] {
   const leaks: string[] = [];
   const lower = frame.toLowerCase();
-  const forbidden: [string, string][] = [
+  // Random player ids (UUIDs) and media keys (32 hex digits) can contain a short clue id like "c039" by chance.
+  const scrubbed = lower.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>').replace(/[0-9a-f]{32}/g, '<key>');
+  for (const [what, needle] of [
     ['clue id', clue.id.toLowerCase()],
-    ['image file', clue.image.toLowerCase()],
     ['image file stem', clue.image.replace(/\.jpg$/, '').toLowerCase()],
+  ] as [string, string][]) {
+    if (scrubbed.includes(needle)) leaks.push(`${what}: ${needle}`);
+  }
+  const forbidden: [string, string][] = [
+    ['image file', clue.image.toLowerCase()],
     ['source id', (clue.source?.sourceId ?? '\u0000').toLowerCase()],
     ['source url', (clue.source?.url ?? '\u0000').toLowerCase()],
     ['source host', 'panoramax'],

@@ -125,7 +125,7 @@ _(none yet)_
 > requires:
 >   skip_budget: 0
 
-- [ ] OW-1.5.1 — `apps/web`: Vue 3 + Vite + Pinia single-player Classic: image, MapLibre minimap, pin, GUESS, result with guess-to-answer line and points, 5 rounds, total; GEV dark console colours and type; store logic unit-tested. (GOAL 7)
+- [x] OW-1.5.1 — `apps/web`: Vue 3 + Vite + Pinia single-player Classic: image, MapLibre minimap, pin, GUESS, result with guess-to-answer line and points, 5 rounds, total; GEV dark console colours and type; store logic unit-tested. (GOAL 7) — evidence: npx --prefix game vitest run --root game --no-color: 16/16 passed, skipped=0, output sha256=9e9350beadcc2f44f5b5acce42601195d9e5c7f117b65b28f675788775e9ad77
 - [ ] OW-1.5.2 — Web result view shows an "AI" tag next to bot players driven by the `bots.aiTag` flag; unit test of the visibility rule. (GOAL 9)
 - [ ] OW-1.5.3 — Playwright headless end-to-end: a full 5-round Classic match against the local server ends with a total; a second shows the "AI" tag on a bot opponent's result row. (done-when 7)
 - [ ] OW-1.5.4 — `game/README.md` under one page (server, web, bots, sim) and a test that checks the length and commands; a final check that nothing outside `game/` and docs changed and no non-commercial dataset is in `game/`. (done-when 1, 8, 9)

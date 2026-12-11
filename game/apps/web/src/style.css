@@ -1,0 +1,74 @@
+/* GEV's dark console look: its colours and type only (src/ui/styles/foundation.css), no GEV runtime code. */
+:root {
+  --bg-dark: #0a0a0f;
+  --panel-bg: rgba(14, 16, 22, 0.88);
+  --panel-border: rgba(255, 255, 255, 0.1);
+  --accent: #00d4ff;
+  --accent-dim: rgba(0, 212, 255, 0.15);
+  --accent-glow: rgba(0, 212, 255, 0.4);
+  --text-primary: #e8eaed;
+  --text-secondary: rgba(232, 234, 237, 0.5);
+  --text-dim: rgba(232, 234, 237, 0.3);
+  --hot: #ff5a1f;
+  --good: #7cff4f;
+  --font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --panel-radius: 16px;
+  --btn-radius: 10px;
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body {
+  background: var(--bg-dark);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+}
+
+.screen { height: 100%; display: flex; flex-direction: column; padding: 16px; gap: 12px; }
+.hud { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.13rem; color: var(--text-secondary); text-transform: uppercase; }
+.hud b { color: var(--accent); font-weight: 500; }
+.panel { background: var(--panel-bg); border: 1px solid var(--panel-border); border-radius: var(--panel-radius); overflow: hidden; position: relative; }
+
+.home { align-items: center; justify-content: center; text-align: center; }
+.home h1 { font-family: var(--font-mono); font-weight: 500; letter-spacing: 0.5rem; margin: 0; color: var(--accent); text-shadow: 0 0 24px var(--accent-glow); }
+.home p { color: var(--text-secondary); margin: 0 0 12px; }
+.home .actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+
+button.btn {
+  font-family: var(--font-mono); font-size: 0.8rem; letter-spacing: 0.13rem; text-transform: uppercase;
+  color: var(--accent); background: var(--accent-dim); border: 1px solid var(--accent); border-radius: var(--btn-radius);
+  padding: 12px 22px; cursor: pointer;
+}
+button.btn:hover:not(:disabled) { box-shadow: 0 0 16px var(--accent-glow); }
+button.btn:disabled { opacity: 0.35; cursor: not-allowed; }
+button.btn.ghost { color: var(--text-primary); background: transparent; border-color: var(--panel-border); }
+
+.round { }
+.round .stage { flex: 1; display: grid; grid-template-columns: 1.6fr 1fr; gap: 12px; min-height: 0; }
+.round .clue { background: #000; display: flex; align-items: center; justify-content: center; }
+.round .clue img { width: 100%; height: 100%; object-fit: contain; }
+.round .guess-side { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.round .guess-side .map { flex: 1; min-height: 240px; }
+.map { width: 100%; height: 100%; }
+.prompt { font-size: 0.9rem; color: var(--text-secondary); }
+
+.result .map-wrap { flex: 1; min-height: 260px; }
+.result .summary { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+.points { font-family: var(--font-mono); font-size: 2.4rem; color: var(--hot); }
+.points small { font-size: 0.8rem; color: var(--text-secondary); letter-spacing: 0.13rem; }
+.answer { color: var(--text-secondary); font-size: 0.85rem; }
+.rows { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 0.82rem; }
+.rows td { padding: 6px 10px; border-bottom: 1px solid var(--panel-border); }
+.rows td.num { text-align: right; }
+.ai-tag { display: inline-block; margin-left: 8px; padding: 1px 6px; font-family: var(--font-mono); font-size: 0.65rem; letter-spacing: 0.1rem; color: var(--bg-dark); background: var(--accent); border-radius: 4px; vertical-align: middle; }
+.credit { color: var(--text-dim); font-size: 0.7rem; }
+
+.final { align-items: center; justify-content: center; text-align: center; }
+.final .total { font-family: var(--font-mono); font-size: 3.4rem; color: var(--hot); }
+.error { color: var(--hot); font-family: var(--font-mono); }
+
+.pin { width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; box-shadow: 0 0 12px var(--accent-glow); }
+.pin.answer-pin { background: var(--hot); box-shadow: 0 0 12px var(--hot); }
+
+@media (max-width: 800px) { .round .stage { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } }
