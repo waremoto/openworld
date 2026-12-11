@@ -39,8 +39,8 @@ export function skillFor(persona: Persona, ctx: RoundContext, confuse: Confuse):
   const zDifficulty = (ctx.clueDifficulty - 0.5) * 2;
   const home = countryByCode(ctx.clueCountry)?.subregion === persona.homeRegion;
   const tilted = isTilted(ctx.recentScores);
-  const logit = 0.9 + 1.1 * z - 1.0 * zDifficulty + (home ? 0.7 : 0) - (tilted ? 2 * persona.tilt : 0);
-  const medianKm = 400 * Math.exp(-0.8 * z) * (home ? 0.6 : 1) * (tilted ? 1 + persona.tilt : 1);
+  const logit = 0.55 + 1.1 * z - 1.0 * zDifficulty + (home ? 0.7 : 0) - (tilted ? 2 * persona.tilt : 0);
+  const medianKm = 450 * Math.exp(-0.8 * z) * (home ? 0.6 : 1) * (tilted ? 1 + persona.tilt : 1);
   return { pCountry: sigmoid(logit), medianKm, sigmaLog: 0.9, confuse };
 }
 

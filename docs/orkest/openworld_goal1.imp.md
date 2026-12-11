@@ -117,7 +117,7 @@ _(none yet)_
 
 - [x] OW-1.4.1 — `apps/bots` personas (target Elo, home region, style, tilt), seeded country confusion matrix, log-normal distance error, thinking time; unit tests. (GOAL 8) — evidence: npx --prefix game vitest run --root game --no-color: 13/13 passed, skipped=0, output sha256=22a23670384656d23623acf4c7e9d90894b3ee56f7e9a73d36bce6bc53cb518f
 - [x] OW-1.4.2 — Headless bot WebSocket client over the proto; server adds bot players tagged `isBot` and applies the `bots.aiTag` flag (`visible` default, `hidden`, `admin`) to what clients see. (GOAL 8, 9) — evidence: npx --prefix game vitest run --root game --no-color: 14/14 passed, skipped=0, output sha256=d258fef29ea2de6a9cf3fcf3a53df820e3fcce78c4dc2cf1d8b52d13d3a2f63a
-- [ ] OW-1.4.3 — `npm run sim -w apps/bots -- --matches N`: plays matches against an in-process server and prints mean score per Elo band; 2000 matches under 5 minutes, Elo-1500 within ±10% of the configured target, higher Elo scores higher. (done-when 6)
+- [x] OW-1.4.3 — `npm run sim -w apps/bots -- --matches N`: plays matches against an in-process server and prints mean score per Elo band; 2000 matches under 5 minutes, Elo-1500 within ±10% of the configured target, higher Elo scores higher. (done-when 6) — evidence: npx --prefix game vitest run --root game --no-color: 15/15 passed, skipped=0, output sha256=1c200757d125b6ed3b56840649cfb7647fa5551f960ee43e6c869751cdc4ed8a
 
 ### Phase 5 — Web app, end-to-end, README
 

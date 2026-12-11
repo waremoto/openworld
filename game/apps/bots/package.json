@@ -11,5 +11,8 @@
     "@openworld/core": "^0.1.0",
     "@openworld/proto": "^0.1.0",
     "ws": "^8.23.2"
+  },
+  "scripts": {
+    "sim": "tsx src/sim-cli.ts"
   }
 }
