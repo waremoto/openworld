@@ -84,7 +84,7 @@ _(none yet)_
 > requires:
 >   skip_budget: 0
 
-- [ ] OW-1.1.1 — Workspace scaffold: `game/package.json` with npm workspaces for packages/core, packages/proto, apps/server, apps/web, apps/bots, apps/ingest; Node 24 engines, TypeScript, vitest; test `game/tests/workspace.test.ts` (node:test). (GOAL 2)
+- [x] OW-1.1.1 — Workspace scaffold: `game/package.json` with npm workspaces for packages/core, packages/proto, apps/server, apps/web, apps/bots, apps/ingest; Node 24 engines, TypeScript, vitest; test `game/tests/workspace.test.ts` (node:test). (GOAL 2) — evidence: npx --prefix game vitest run --root game --no-color: 1/1 passed, skipped=0, output sha256=a4d9d43f5ccbb0d7342133732bf751842cefb8fe7c3644ce8ddeec9433ae2af8
 - [ ] OW-1.1.2 — Core: `Minigame` interface, seeded PRNG, Classic Pin Drop rounds and haversine scoring 0–5000; same seed gives the same 5 rounds, perfect guess 5000. `game/packages/core/src/*`, tests in `game/packages/core/test/`. (GOAL 3, done-when 3)
 - [ ] OW-1.1.3 — Core: Country Rush (country list, right country scores, wrong scores per rule) registered beside Classic. (GOAL 3, done-when 3)
 - [ ] OW-1.1.4 — Purity test: fails when `packages/core/src` imports a Node built-in, DOM global or network API; proves it catches a planted violation. (done-when 4)
