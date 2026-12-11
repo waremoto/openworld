@@ -30,4 +30,4 @@ Replace this whole section with your real sprint sections as the project grows. 
 
 ## Implementation queue
 
-- [OW-1: OPENWORLD_GOAL1](orkest/openworld_goal1.imp.md) — plan-only.
+- [OW-1: OPENWORLD_GOAL1](orkest/openworld_goal1.imp.md) — OW-1.1, OW-1.2, OW-1.3, OW-1.4, OW-1.5 Shipped (unattended run); waiting for a person to review and promote.

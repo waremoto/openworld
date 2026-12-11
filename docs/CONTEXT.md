@@ -55,4 +55,4 @@ as a parts library; the game lives in `game/`. Plan: [research/openworld-plan-20
 
 ## Active implementation
 
-- [OW-1: OPENWORLD_GOAL1](orkest/openworld_goal1.imp.md) — plan-only.
+- [OW-1: OPENWORLD_GOAL1](orkest/openworld_goal1.imp.md) — Shipped OW-1.1, OW-1.2, OW-1.3, OW-1.4, OW-1.5 (unattended run); source 04d43ab76c27ed522300f38039efba9e3f30be4c, executed tests, QA and fresh gate 20261211T164416Z-fresh2-8545b683 recorded.
