@@ -13,5 +13,8 @@
     "@openworld/proto": "^0.1.0",
     "sharp": "^0.35.6",
     "ws": "^8.23.2"
+  },
+  "scripts": {
+    "dev": "tsx src/main.ts"
   }
 }
