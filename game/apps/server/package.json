@@ -8,6 +8,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@openworld/bots": "^0.1.0",
     "@openworld/core": "^0.1.0",
     "@openworld/proto": "^0.1.0",
     "sharp": "^0.35.6",
