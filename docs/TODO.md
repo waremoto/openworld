@@ -27,3 +27,7 @@
 ## Sprint Notes
 
 Replace this whole section with your real sprint sections as the project grows. The shape: per-sprint header, grouped checkboxes by track, `BOOT.N` style phase IDs.
+
+## Implementation queue
+
+- [OW-1: OPENWORLD_GOAL1](orkest/openworld_goal1.imp.md) — plan-only.

@@ -50,3 +50,7 @@ as a parts library; the game lives in `game/`. Plan: [research/openworld-plan-20
 | [BACKLOG.md](BACKLOG.md) | Non-blocking ideas and deferred work |
 | [LOGBOOK.md](LOGBOOK.md) | Append-only session history |
 | [DOCS-PROTOCOL.md](DOCS-PROTOCOL.md) | Documentation rules |
+
+## Active implementation
+
+- [OW-1: OPENWORLD_GOAL1](orkest/openworld_goal1.imp.md) — plan-only.

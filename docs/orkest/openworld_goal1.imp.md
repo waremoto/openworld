@@ -1,0 +1,149 @@
+---
+id: OW-1
+
+---
+# OW-1: OPENWORLD_GOAL1
+
+> Living design and status record for OPENWORLD_GOAL1.
+> Saved as `docs/orkest/openworld_goal1.imp.md`.
+> Updated: 2026-12-11
+> Prior-art sweep: 2026-12-11 — `game/` does not exist; no done/ trackers; GEV source (`src/`, `server/`) is a parts library and stays untouched; `docs/research/openworld-plan-2026-12-10.md` §2/§4 are binding.
+> Follow the project's documentation protocol and the Orkest workflow.
+
+## AI Continuation Prompt
+
+Read CLAUDE.md, docs/CONTEXT.md, GOAL.md (never edit it), docs/research/openworld-plan-2026-12-10.md (§2 minigame
+contract, §4 bots), this tracker and the files named in the active phase. Everything lives under `game/`; nothing
+outside `game/` except `docs/` bookkeeping changes. Node 24 (type stripping works for `node --test`); tests are vitest
+(unit) and Playwright (e2e). Resume at the first unchecked box of the lowest unfinished phase.
+
+## Open Questions
+
+1. Bot ground truth. A bot needs the truth to sample its error model, but humans must never get it. Default taken: a
+   session that says hello as `role: 'bot'` with the shared bot key receives a `bot_hint` message; human sessions never do.
+   The leak test covers human sessions. Recorded in CONTEXT as OW-D7.
+2. Country of a clue. Panoramax items carry no country. Default taken: offline point-in-polygon over Natural Earth 110m
+   admin-0 (public domain, fetched once into `game/data/`), with nearest-polygon fallback.
+3. Google Street View in Classic. OW-D5 stands (open sources only); recon records the no-go verdict with the Google terms.
+
+## Architecture
+
+All new code under `game/` (npm workspaces): `packages/core` (pure TS Minigame contract, seeded rounds, Classic Pin
+Drop, Country Rush, scoring, bot policies), `packages/proto` (zod messages), `apps/ingest` (Panoramax fetcher, image
+re-encoding with sharp, fixture pool), `apps/server` (authoritative WebSocket stand-in for NetcodeGG, media route that
+serves re-encoded metadata-free images under opaque tokens), `apps/bots` (personas, error model, headless WS client,
+sim runner), `apps/web` (Vue 3 + Vite + Pinia, MapLibre, GEV dark console palette). Hard rules: answers never reach a human
+client before reveal; core imports nothing from Node/DOM/network; no non-commercial GEV dataset in `game/`; every clue
+keeps licence and attribution; no CCTV/plates/people.
+
+## Current State
+
+Plan-only. No implementation or test result is claimed by this draft.
+
+## Known Bugs
+
+_(none yet)_
+
+## What Needs Testing
+
+`cd game && npm ci && npm test` (vitest unit + Playwright e2e); `npm run sim -w apps/bots -- --matches 2000`.
+
+## Acceptance (goal)
+
+> goal: GOAL.md
+> goal-blob: 9528e5ddcc7d1c3fabbab86abb5227dc5e684ac2
+>
+> 1. `npm ci` then `npm test` inside `game/` passes on a clean clone with Node 24.
+> 2. `game/docs/recon.md` covers every source item 1 names, each with a verdict, a link and a reason.
+> 3. Core tests show: the same seed yields the same 5 rounds; scoring is deterministic and stays within 0–5000; a perfect
+>    guess scores 5000; Country Rush scores the right country and a wrong one correctly.
+> 4. A test fails if `packages/core` imports any Node built-in, DOM global or network API.
+> 5. The leak test (item 6) passes over the whole fixture pool.
+> 6. `npm run sim -w apps/bots -- --matches 2000` finishes in under 5 minutes and prints mean score per Elo band;
+>    Elo-1500 bots land within ±10% of the target band set in the bots' config, and higher Elo scores higher.
+> 7. An end-to-end test (Playwright, headless) plays a full 5-round Classic match in the web app against the local
+>    server and sees a final total, and a second one shows the "AI" tag for a bot opponent's result row.
+> 8. `game/README.md` says, in under one page, how to run the server, the web app, the bots and the simulation.
+> 9. GEV's own source outside `game/` is unchanged, and no non-commercial GEV dataset is copied into `game/`.
+
+## Implementation Status
+
+| Phase | State | Model | Effort | Description |
+|---|---|---|---|---|
+| OW-1.1 | [ ] not started | Sonnet | high | Workspace, pure core (Classic, Country Rush), recon |
+| OW-1.2 | [ ] not started | Sonnet | high | Proto messages, Panoramax ingest, fixture pool |
+| OW-1.3 | [ ] not started | Sonnet | high | Authoritative server and leak test |
+| OW-1.4 | [ ] not started | Sonnet | high | Bots, AI tag protocol, simulation |
+| OW-1.5 | [ ] not started | Sonnet | high | Web app, end-to-end tests, README |
+
+## Checklist
+
+### Phase 1 — Workspace, pure core, recon
+
+> verify: unit
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-1.1.1 — Workspace scaffold: `game/package.json` with npm workspaces for packages/core, packages/proto, apps/server, apps/web, apps/bots, apps/ingest; Node 24 engines, TypeScript, vitest; test `game/tests/workspace.test.ts` (node:test). (GOAL 2)
+- [ ] OW-1.1.2 — Core: `Minigame` interface, seeded PRNG, Classic Pin Drop rounds and haversine scoring 0–5000; same seed gives the same 5 rounds, perfect guess 5000. `game/packages/core/src/*`, tests in `game/packages/core/test/`. (GOAL 3, done-when 3)
+- [ ] OW-1.1.3 — Core: Country Rush (country list, right country scores, wrong scores per rule) registered beside Classic. (GOAL 3, done-when 3)
+- [ ] OW-1.1.4 — Purity test: fails when `packages/core/src` imports a Node built-in, DOM global or network API; proves it catches a planted violation. (done-when 4)
+- [ ] OW-1.1.5 — `game/docs/recon.md` with a go/no-go/later verdict, link and reason per source, plus the never-ship list; a test checks every required source is covered. (GOAL 1, done-when 2)
+
+### Phase 2 — Proto, ingest, fixture pool
+
+> verify: unit
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-1.2.1 — `packages/proto`: zod schemas for client/server messages, including the public clue, bot hint, `isBot` on players and the `bots.aiTag` flag. (GOAL 5, 9)
+- [ ] OW-1.2.2 — `apps/ingest`: Panoramax STAC fetcher, country lookup, image download and metadata-free re-encode with sharp, clue record with licence and attribution; tested against mocked HTTP. (GOAL 4)
+- [ ] OW-1.2.3 — Committed fixture pool of at least 50 clues from at least 15 countries with attribution, fetched live once; a test validates the pool shape, counts and licences. (GOAL 4)
+
+### Phase 3 — Server and leak test
+
+> verify: unit
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-1.3.1 — `apps/server`: WebSocket match state machine for a 5-round Classic or Country Rush match (start, round clue, guess, score, reveal, total) validated with proto; tested with a real ws client. (GOAL 5)
+- [ ] OW-1.3.2 — Leak test over the whole fixture pool for both minigames: public clue and every message before reveal contain no coordinates, image ids, source URLs or EXIF; served images carry no metadata. (GOAL 6, done-when 5)
+
+### Phase 4 — Bots, AI tag, simulation
+
+> verify: unit
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-1.4.1 — `apps/bots` personas (target Elo, home region, style, tilt), seeded country confusion matrix, log-normal distance error, thinking time; unit tests. (GOAL 8)
+- [ ] OW-1.4.2 — Headless bot WebSocket client over the proto; server adds bot players tagged `isBot` and applies the `bots.aiTag` flag (`visible` default, `hidden`, `admin`) to what clients see. (GOAL 8, 9)
+- [ ] OW-1.4.3 — `npm run sim -w apps/bots -- --matches N`: plays matches against an in-process server and prints mean score per Elo band; 2000 matches under 5 minutes, Elo-1500 within ±10% of the configured target, higher Elo scores higher. (done-when 6)
+
+### Phase 5 — Web app, end-to-end, README
+
+> verify: e2e
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-1.5.1 — `apps/web`: Vue 3 + Vite + Pinia single-player Classic: image, MapLibre minimap, pin, GUESS, result with guess-to-answer line and points, 5 rounds, total; GEV dark console colours and type; store logic unit-tested. (GOAL 7)
+- [ ] OW-1.5.2 — Web result view shows an "AI" tag next to bot players driven by the `bots.aiTag` flag; unit test of the visibility rule. (GOAL 9)
+- [ ] OW-1.5.3 — Playwright headless end-to-end: a full 5-round Classic match against the local server ends with a total; a second shows the "AI" tag on a bot opponent's result row. (done-when 7)
+- [ ] OW-1.5.4 — `game/README.md` under one page (server, web, bots, sim) and a test that checks the length and commands; a final check that nothing outside `game/` and docs changed and no non-commercial dataset is in `game/`. (done-when 1, 8, 9)
+
+## Key Files Reference
+
+| File | Role |
+|---|---|
+| `game/package.json` | workspace root, scripts `test`, `sim` |
+| `game/packages/core/src/` | Minigame contract, rounds, scoring, bot policies |
+| `game/packages/proto/src/` | zod messages |
+| `game/apps/ingest/` | Panoramax fetcher, fixture pool |
+| `game/apps/server/src/` | match state machine, media route |
+| `game/apps/bots/src/` | personas, client, sim |
+| `game/apps/web/src/` | Vue app |
+| `game/docs/recon.md` | recon verdicts |
+
+## Architecture Notes
+
+Playwright and sharp need downloads: `npm ci` installs them, e2e installs chromium on demand. The goal's acceptance
+lines are quoted under `## Acceptance (goal)` by the bootstrap helper.
