@@ -70,7 +70,7 @@ _(none yet)_
 
 | Phase | State | Model | Effort | Description |
 |---|---|---|---|---|
-| OW-1.1 | [ ] not started | Sonnet | high | Workspace, pure core (Classic, Country Rush), recon |
+| OW-1.1 | Shipped | Sonnet | high | Workspace, pure core (Classic, Country Rush), recon |
 | OW-1.2 | [ ] not started | Sonnet | high | Proto messages, Panoramax ingest, fixture pool |
 | OW-1.3 | [ ] not started | Sonnet | high | Authoritative server and leak test |
 | OW-1.4 | [ ] not started | Sonnet | high | Bots, AI tag protocol, simulation |
@@ -197,3 +197,7 @@ Verification: `node --test game/tests/workspace.test.ts` for 1.1; `npx vitest ru
 Update: owned inventory adds game/packages/core/test/pool.ts (shared synthetic pool helper for the core tests).
 
 Exact owned files: `game/.gitignore`, `game/apps/bots/package.json`, `game/apps/bots/src/index.ts`, `game/apps/bots/tsconfig.json`, `game/apps/ingest/package.json`, `game/apps/ingest/src/index.ts`, `game/apps/ingest/tsconfig.json`, `game/apps/server/package.json`, `game/apps/server/src/index.ts`, `game/apps/server/tsconfig.json`, `game/apps/web/package.json`, `game/apps/web/src/index.ts`, `game/apps/web/tsconfig.json`, `game/docs/recon.md`, `game/package-lock.json`, `game/package.json`, `game/packages/core/package.json`, `game/packages/core/src/classic.ts`, `game/packages/core/src/countries.ts`, `game/packages/core/src/country.ts`, `game/packages/core/src/geo.ts`, `game/packages/core/src/index.ts`, `game/packages/core/src/registry.ts`, `game/packages/core/src/rng.ts`, `game/packages/core/src/types.ts`, `game/packages/core/test/classic.test.ts`, `game/packages/core/test/country.test.ts`, `game/packages/core/test/pool.ts`, `game/packages/core/test/purity.test.ts`, `game/packages/core/test/rng.test.ts`, `game/packages/core/tsconfig.json`, `game/packages/proto/package.json`, `game/packages/proto/src/index.ts`, `game/packages/proto/tsconfig.json`, `game/tests/recon.test.ts`, `game/tests/workspace.test.ts`, `game/tsconfig.base.json`, `game/vitest.config.ts`.
+
+### Phase 1 QA — 2026-12-11
+
+No mechanical QA findings.
