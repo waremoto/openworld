@@ -147,3 +147,19 @@ _(none yet)_
 
 Playwright and sharp need downloads: `npm ci` installs them, e2e installs chromium on demand. The goal's acceptance
 lines are quoted under `## Acceptance (goal)` by the bootstrap helper.
+
+## Plan — 1
+
+Phase 1 plan. Inventory (all new, under game/): root package.json (workspaces, scripts), tsconfig.base.json, vitest.config.ts,
+.gitignore, package-lock.json, tests/workspace.test.ts (node:test, red before any dependency exists), six workspace package.json
+stubs (packages/core, packages/proto, apps/server, apps/web, apps/bots, apps/ingest) with tsconfig files; core src
+(types.ts, rng.ts, geo.ts, classic.ts, country.ts, countries.ts, registry.ts, index.ts) and core tests (classic, country,
+purity); docs/recon.md and tests/recon.test.ts.
+Sibling guard: no routes/adapters yet; the registry of minigames is the one catalog, tests assert membership of classic and
+country (not a count).
+Order: 1.1 scaffold (node --test red), 1.2 Classic (vitest red: missing module), 1.3 Country Rush, 1.4 purity test (red: a
+planted fixture violation is not flagged until the scanner exists), 1.5 recon (red: recon.md absent).
+Verification: `node --test game/tests/workspace.test.ts` for 1.1; `npx vitest run <file>` inside game/ for the rest; phase gate
+`cd game && npm test`.
+
+Exact owned files: `game`.
