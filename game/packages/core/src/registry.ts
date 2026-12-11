@@ -1,7 +1,11 @@
 import { classic } from './classic.ts';
+import { countryRush } from './country.ts';
 import type { Clue, Minigame, Round } from './types.ts';
 
-const MINIGAMES = new Map<string, Minigame>([[classic.id, classic]]);
+const MINIGAMES = new Map<string, Minigame>([
+  [classic.id, classic],
+  [countryRush.id, countryRush],
+]);
 
 export function getMinigame(id: string): Minigame | undefined {
   return MINIGAMES.get(id);
