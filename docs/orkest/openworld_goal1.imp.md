@@ -201,3 +201,16 @@ Exact owned files: `game/.gitignore`, `game/apps/bots/package.json`, `game/apps/
 ### Phase 1 QA — 2026-12-11
 
 No mechanical QA findings.
+
+## Plan — 2
+
+Phase 2 plan. New files (all under game/):
+- packages/proto: src/messages.ts (zod client/server messages, resolveAiTag), src/index.ts (edit), test/messages.test.ts, package.json (zod).
+- apps/ingest: src/panoramax.ts (STAC search + candidate mapping), src/countries-lookup.ts (point-in-polygon over Natural Earth), src/image.ts (sharp re-encode, no metadata), src/pool.ts (build and load a pool), src/cli.ts (live run), src/index.ts (edit), test/panoramax.test.ts, test/image.test.ts, test/pool.test.ts, package.json (sharp).
+- data/ne_110m_admin_0_countries.geojson (Natural Earth 110m, public domain, fetched from upstream).
+- package.json/package-lock.json (workspace deps).
+Sibling guard: the message union is the one registry of wire messages; tests assert membership of each message type through parse, not counts. Fixture pool files (pool.json plus c001..c060.jpg and an ATTRIBUTION.md) are produced by the live CLI in box 2.3 and added to the inventory by a re-plan before they exist in the tree.
+Verification: `npx --prefix game vitest run --root game --no-color`; ingest tests mock HTTP, the one live run happens in 2.3.
+Order: 2.1 proto (red: resolveAiTag stub), 2.2 ingest (red: stubs), 2.3 fixture pool (red: pool test with no pool).
+
+Exact owned files: `game/.gitignore`, `game/apps/bots/package.json`, `game/apps/bots/src/index.ts`, `game/apps/bots/tsconfig.json`, `game/apps/ingest/package.json`, `game/apps/ingest/src/cli.ts`, `game/apps/ingest/src/countries-lookup.ts`, `game/apps/ingest/src/image.ts`, `game/apps/ingest/src/index.ts`, `game/apps/ingest/src/panoramax.ts`, `game/apps/ingest/src/pool.ts`, `game/apps/ingest/test/image.test.ts`, `game/apps/ingest/test/panoramax.test.ts`, `game/apps/ingest/test/pool.test.ts`, `game/apps/ingest/tsconfig.json`, `game/apps/server/package.json`, `game/apps/server/src/index.ts`, `game/apps/server/tsconfig.json`, `game/apps/web/package.json`, `game/apps/web/src/index.ts`, `game/apps/web/tsconfig.json`, `game/data/ne_110m_admin_0_countries.geojson`, `game/docs/recon.md`, `game/package-lock.json`, `game/package.json`, `game/packages/core/package.json`, `game/packages/core/src/classic.ts`, `game/packages/core/src/countries.ts`, `game/packages/core/src/country.ts`, `game/packages/core/src/geo.ts`, `game/packages/core/src/index.ts`, `game/packages/core/src/registry.ts`, `game/packages/core/src/rng.ts`, `game/packages/core/src/types.ts`, `game/packages/core/test/classic.test.ts`, `game/packages/core/test/country.test.ts`, `game/packages/core/test/pool.ts`, `game/packages/core/test/purity.test.ts`, `game/packages/core/test/rng.test.ts`, `game/packages/core/tsconfig.json`, `game/packages/proto/package.json`, `game/packages/proto/src/index.ts`, `game/packages/proto/src/messages.ts`, `game/packages/proto/test/messages.test.ts`, `game/packages/proto/tsconfig.json`, `game/tests/recon.test.ts`, `game/tests/workspace.test.ts`, `game/tsconfig.base.json`, `game/vitest.config.ts`.
