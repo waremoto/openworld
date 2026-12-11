@@ -9,8 +9,11 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -318,7 +321,8 @@ def build_verdict(repo, rundir, meta, runtime, code, outcome_hint=None, started_
         log_sha256=log_digest(rundir), log_tail='\n'.join(text.splitlines()[-40:]), host=meta.get('host'),
         detached=meta.get('detached'), supersedes=meta.get('supersedes'), superseded_by=None, spawn_latency_s=latency,
         queue=meta.get('queue'), queued_s=meta.get('queued_s'), queue_takeover=meta.get('queue_takeover'),
-        started_child=meta.get('started_child'))
+        started_child=meta.get('started_child'), fresh=bool(meta.get('fresh')), fresh_head=meta.get('fresh_head'),
+        fresh_removed=meta.get('fresh_removed'))
 
 
 def reconcile(repo, rundir, runtime):
@@ -336,6 +340,7 @@ def reconcile(repo, rundir, runtime):
     alive = pid_alive(meta.get('supervisor_pid'), meta.get('supervisor_start'))
     if (not alive and age > LOST_AFTER_S) or age > meta.get('deadline_s', DEFAULT_DEADLINE_S) + 300:
         kill_tree(meta.get('child_pid'), meta.get('child_start'))
+        meta = remove_fresh_dir(meta)
         write_verdict(rundir, build_verdict(repo, rundir, meta, runtime, -1, dict(lost=True)))
         release_active(rundir.parent, meta)
         for slot in slot_paths():
@@ -473,6 +478,73 @@ def release_slot(slot, gate_id):
             pass
 
 
+class FreshCloneError(ValueError):
+    """A fresh clone that could not be made; `removed` says whether its temporary folder is gone again."""
+    def __init__(self, message, removed):
+        ValueError.__init__(self, message)
+        self.removed = removed
+
+
+def fresh_folder():
+    """A new, empty folder for a fresh clone, under the system temp directory."""
+    return Path(tempfile.mkdtemp(prefix='orkest-fresh-')).resolve()
+
+
+def fresh_clone(repo, head, base=None):
+    """H-3 (GDE-23): a plain `git clone` of the checkout at `head`, in a new folder outside it (never a worktree).
+
+    `base` is the empty folder to clone into (one from `fresh_folder()` when omitted). Returns (folder to remove
+    afterwards, clone path). Raises FreshCloneError, its folder already removed, when the folder would sit inside
+    the checkout or Git cannot clone or check out `head`."""
+    base = Path(base).resolve() if base else fresh_folder()
+    root = Path(repo).resolve()
+    if base == root or root in base.parents:
+        raise FreshCloneError('fresh-clone-refused: the temporary folder %s is inside the checkout' % base,
+                              remove_tree(base))
+    clone = base / (root.name or 'clone')
+    for argv in (['git', 'clone', '--quiet', '--no-checkout', str(root), str(clone)],
+                 ['git', '-C', str(clone), 'checkout', '--quiet', '--detach', head]):
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600)
+            why = (done.stderr or done.stdout).strip() if done.returncode else None
+        except (OSError, subprocess.SubprocessError) as error:
+            why = str(error)
+        if why is not None:
+            raise FreshCloneError('fresh-clone-failed: %s' % (why or 'git exited non-zero')[:160], remove_tree(base))
+    return base, clone
+
+
+def remove_fresh_dir(meta):
+    """A fresh gate whose supervisor was killed or lost: remove the clone it named; the verdict says whether."""
+    if meta.get('fresh_dir') and 'fresh_removed' not in meta:
+        return dict(meta, fresh_removed=remove_tree(meta['fresh_dir']))
+    return meta
+
+
+def remove_tree(path):
+    """Remove a fresh clone. Git's read-only object files are made writable first; Python 3.8+ `rmtree` removes a
+    junction as a link and never empties its target. A folder still busy after a few tries is reported, not raised."""
+    def writable(function, name, *_):
+        try:
+            os.chmod(name, stat.S_IWRITE)
+            function(name)
+        except OSError:
+            pass
+    for _ in range(5):
+        if not Path(path).exists():
+            return True
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(str(path), onexc=writable)
+            else:
+                shutil.rmtree(str(path), onerror=writable)
+        except OSError:
+            pass
+        if Path(path).exists():
+            time.sleep(1)  # Windows frees a finished child's handles a moment later
+    return not Path(path).exists()
+
+
 def supervise(rundir, runtime):
     """Run the child, keep the heartbeat, enforce deadlines and always leave a verdict behind."""
     meta = load(rundir / 'run.json')
@@ -494,11 +566,30 @@ def supervise(rundir, runtime):
         kwargs['start_new_session'] = True
     flags = {}
     code = -1
+    workdir, fresh_base = repo, None
+    if meta.get('fresh'):
+        # The folder is named in run.json before Git fills it, so a cancel or a lost-supervisor verdict removes it.
+        meta = dict(meta, fresh_dir=str(fresh_folder()))
+        write_json(rundir / 'run.json', meta)
+        try:
+            fresh_base, workdir = fresh_clone(repo, meta['head_at_start'], meta['fresh_dir'])
+            meta = dict(meta, fresh_head=meta['head_at_start'])
+            log.write(('orkest gate --fresh: %s cloned into %s\n' % (meta['head_at_start'], workdir)).encode('utf-8'))
+            log.flush()
+        except FreshCloneError as error:
+            log.close()
+            meta = dict(meta, fresh_removed=error.removed)
+            write_verdict(rundir, build_verdict(repo, rundir, meta, runtime, 127, dict(spawn_error=str(error)[:200])))
+            release_active(rundir.parent, meta)
+            release_slot(slot, meta['id'])
+            return 127
     try:
-        child = subprocess.Popen(meta['argv'], cwd=str(repo), stdin=subprocess.DEVNULL, stdout=log,
+        child = subprocess.Popen(meta['argv'], cwd=str(workdir), stdin=subprocess.DEVNULL, stdout=log,
                                  stderr=subprocess.STDOUT, **kwargs)
     except OSError as error:
         log.close()
+        if fresh_base:
+            meta = dict(meta, fresh_removed=remove_tree(fresh_base))
         write_verdict(rundir, build_verdict(repo, rundir, meta, runtime, 127, dict(spawn_error=str(error)[:200])))
         release_active(rundir.parent, meta)
         release_slot(slot, meta['id'])
@@ -543,6 +634,8 @@ def supervise(rundir, runtime):
             except subprocess.TimeoutExpired:
                 code = -1
         log.close()
+        if fresh_base:
+            meta = dict(meta, fresh_removed=remove_tree(fresh_base))
         try:
             verdict = build_verdict(repo, rundir, meta, runtime, code if code is not None else -1, flags)
         except Exception as error:  # a verdict is always written, even if building the full one fails
@@ -582,7 +675,7 @@ def row(repo, rundir, runtime):
                                                               Path(repo).as_posix(), rundir.name)
     entry = dict(id=rundir.name, name=meta.get('name'), state='final' if verdict else 'running',
                  started=meta.get('started'), session=meta.get('session'), deadline_s=meta.get('deadline_s'),
-                 phase=meta.get('phase'),
+                 phase=meta.get('phase'), fresh=bool(meta.get('fresh')),
                  tier=meta.get('tier'), log=str(rundir / 'output.log'), acknowledged=(rundir / 'ack').exists())
     if verdict:
         entry.update(outcome=verdict['outcome'], qualifying=verdict['qualifying'], counts=verdict['counts'],
@@ -607,7 +700,8 @@ def listing(repo, runtime, live_only=False):
 def live_summary(repo, runtime):
     """Compact facts for startup, `next` and the compaction handoff: live gates and unacknowledged verdicts."""
     try:
-        return [dict((k, r[k]) for k in ('id', 'name', 'state', 'phase', 'outcome', 'next_command', 'verdict') if k in r)
+        return [dict((k, r[k]) for k in ('id', 'name', 'state', 'phase', 'fresh', 'outcome', 'next_command', 'verdict')
+                     if k in r)
                 for r in listing(repo, runtime, live_only=True)]
     except (OSError, ValueError):
         return []
@@ -700,6 +794,7 @@ def run(repo, options, runtime):
         strict=bool(options.get('strict')), skip_budget=int(options.get('skip_budget') or 0),
         deadline_s=int(options.get('deadline_s') or DEFAULT_DEADLINE_S), idle_s=int(options.get('idle_s') or 0),
         budget_s=options.get('budget_s'), started=now(), supersedes=supersedes, no_queue=bool(options.get('no_queue')),
+        fresh=bool(options.get('fresh')),
         host=os.environ.get('COMPUTERNAME') or os.environ.get('HOSTNAME') or '', supervisor_pid=None, child_pid=None,
         spawn_latency_s=None if options.get('dry') else spawn_latency())
     if options.get('dry'):
@@ -761,7 +856,7 @@ def wait(repo, ident, max_s, runtime):
 def gate_view(rundir, verdict):
     keys = ('id', 'name', 'outcome', 'qualifying', 'exit_code', 'counts', 'reasons', 'duration_s', 'budget_s',
             'over_budget', 'tier', 'head_at_start', 'head_at_end', 'strict', 'skip_budget', 'log_tail', 'detached',
-            'spawn_latency_s')
+            'spawn_latency_s', 'fresh')
     view = {k: verdict.get(k) for k in keys}
     view['verdict'] = str(rundir / 'verdict.json')
     view['log'] = str(rundir / 'output.log')
@@ -784,6 +879,7 @@ def cancel(repo, ident, runtime, wait_s=10):
     meta = load(rundir / 'run.json') or {}
     kill_tree(meta.get('child_pid'), meta.get('child_start'))
     kill_tree(meta.get('supervisor_pid'), meta.get('supervisor_start'))
+    meta = remove_fresh_dir(meta)
     write_verdict(rundir, build_verdict(repo, rundir, meta, runtime, -1, dict(killed=True)))
     release_active(root, meta)
     for slot in slot_paths():

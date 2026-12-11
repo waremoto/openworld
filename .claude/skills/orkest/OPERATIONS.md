@@ -12,6 +12,10 @@ Read, never write. Take what applies from:
 - `orkest.py --repo <root> --summary inspect [<id>]`: the matched tracker, preflight
   and writer-lock holder. A blocked preflight or an unmatched query is a finding to
   report, not a reason to stop.
+- `orkest.py --repo <root> status [<id>] --json` (v0.1-471): tracker, phase, boxes
+  ticked of total, the step `next` would answer and the last verify receipt, read-only
+  and without a lock. A runner reads the same object from `<git-dir>/orkest/progress.json`,
+  which the helper rewrites after each checkpoint and phase bookkeeping.
 - Git: branch, `status --short`, recent commits, and what is ahead of the upstream.
 - The open trackers' checklists, `orkest.py logbook tail`, `orkest.py gate list
   --live`, and the newest handoffs (pointers: verify them against Git).
