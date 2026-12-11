@@ -1,0 +1,58 @@
+# Fixture clue pool: attribution
+
+Fetched live from the [Panoramax](https://api.panoramax.xyz) open API by `apps/ingest` (`npm run ingest -w apps/ingest`). Each image was re-hosted: scaled to at most 1024 px wide and re-encoded as JPEG with all metadata removed. Pictures keep their own licence (CC BY-SA 4.0 or Licence Ouverte / etalab-2.0); the licence and the photographer attribution travel with every clue in `pool.json`.
+
+| Clue | Country | Licence | Attribution | Source |
+|---|---|---|---|---|
+| c001 | FR | etalab-2.0 | Photo by dir-mc / Panoramax contributors, etalab-2.0 | https://api.panoramax.xyz/api/collections/784db851-28e9-4388-b9e4-c6233d2baa87/items/04a81507-b07e-4793-b793-47ed476b4147 |
+| c002 | FR | CC-BY-SA-4.0 | Photo by Nzau / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/bfa5c959-8f91-4299-b58b-ae0b60c93b1d/items/7507395f-fda6-4e61-bb57-0830e4db818e |
+| c003 | FR | CC-BY-SA-4.0 | Photo by H@mlet / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/4f602459-f321-465b-809a-d885d837b1ab/items/77e02971-fb39-4eb5-ba6a-36b5c6f44db8 |
+| c004 | FR | etalab-2.0 | Photo by immergis / Panoramax contributors, etalab-2.0 | https://api.panoramax.xyz/api/collections/1556444e-54ed-44ca-b119-f6a41eba12ee/items/839e9bd5-0d15-439f-b6e5-b10d4ed70632 |
+| c005 | ES | CC-BY-SA-4.0 | Photo by Robot8A / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/a2710e5e-4e2b-4159-b375-5a8b91dc9bd0/items/593be5d8-9081-4027-bdc5-8ec66e12ee9b |
+| c006 | ES | CC-BY-SA-4.0 | Photo by Robot8A / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/b9a6de58-cb68-4ab6-a8cb-40d1fda896b1/items/0b1ef905-f589-49cc-b4fe-f63150f0a678 |
+| c007 | ES | CC-BY-SA-4.0 | Photo by mapcomplete / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/14ea2dff-2d5f-4134-9a9c-0b7ff34d87aa/items/2db542e5-de33-486a-aaf1-16d4a5531937 |
+| c008 | DE | CC-BY-SA-4.0 | Photo by wegavision / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/e6214ce2-db66-46fe-9eb4-0f098fe6a6a4/items/e676a614-5b00-4857-80c4-ba7b5a55370f |
+| c009 | DE | CC-BY-SA-4.0 | Photo by R_A / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/58ca6a10-81fd-4a14-90fb-725de9560abc/items/8fd0d4fb-6513-4963-af5e-e47da4306301 |
+| c010 | IT | CC-BY-SA-4.0 | Photo by Robot8A / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/779d7cb7-2d1b-4e2e-baed-dcf6682d43c6/items/5c1b59c4-f935-4d56-a98e-51f09ee6c0d6 |
+| c011 | IT | CC-BY-SA-4.0 | Photo by Robot8A / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/00f74675-1cab-4558-8d63-239d026fda0a/items/594fab9e-3acf-4a2b-a2ed-0f5dbfe33356 |
+| c012 | PL | CC-BY-SA-4.0 | Photo by stanton / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/3e20ef53-e4f1-412e-b536-46a626c664ec/items/496ef738-e7c7-49dd-b1af-772a8696ea07 |
+| c013 | PL | CC-BY-SA-4.0 | Photo by stanton / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/8ee060f8-3b55-4356-aa46-aef9eb016c89/items/9d4e3b8f-08c2-46cf-a043-853e7b994dfe |
+| c014 | GB | CC-BY-SA-4.0 | Photo by Bastian Greshake Tzovaras / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/60a9d274-28fb-4574-857a-d5ff8c4fcfcc/items/73ec2f3c-d2d2-4d4b-b21c-30999214a647 |
+| c015 | GB | CC-BY-SA-4.0 | Photo by PanierAvide / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/a68f4f95-5390-4d61-aa5b-14361dd105e2/items/76c5a1d1-17f0-468b-965b-30ff7f204f4d |
+| c016 | GB | CC-BY-SA-4.0 | Photo by overflorian / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/f11a37c2-cd6b-489e-9ce0-ccdb960e74bb/items/b37f62df-e3c5-48c0-b257-ac7c9ebddea7 |
+| c017 | NL | CC-BY-SA-4.0 | Photo by didier2020 / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/bb37f5e3-aa18-490f-aeba-27f7de3046d6/items/c636bdbb-915e-43e3-a49d-2e883517916e |
+| c018 | NL | CC-BY-SA-4.0 | Photo by mapcomplete / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/6e702976-580b-419c-8fb3-cf7bd364e6f8/items/f7331f4a-1bfd-4a91-b58d-b98e01be62ac |
+| c019 | NL | CC-BY-SA-4.0 | Photo by mapcomplete / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/14ea2dff-2d5f-4134-9a9c-0b7ff34d87aa/items/38983d47-1188-45cc-872f-261d0e051a96 |
+| c020 | NL | CC-BY-SA-4.0 | Photo by mapcomplete / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/f0d6f78a-ff95-4db1-8494-6eb44a17bb37/items/0b94fdd2-24c7-4a78-a583-1f744df74249 |
+| c021 | SE | etalab-2.0 | Photo by elgaard@agol.dk / Panoramax contributors, etalab-2.0 | https://api.panoramax.xyz/api/collections/69e48314-41e2-4bcf-895d-b29f20c431f1/items/81964223-9095-43e0-a721-500d55044063 |
+| c022 | SE | CC-BY-SA-4.0 | Photo by Vellu75 / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/1d27783f-d1b9-4722-9031-7498cfcf5cb5/items/ef6541e6-f2ab-4629-8218-6557185d5502 |
+| c023 | SE | CC-BY-SA-4.0 | Photo by Vellu75 / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/5c30a21a-cdb0-4826-8e88-fc74dcef272f/items/565a9b07-3cfa-4ecd-8e45-7ab25a51f009 |
+| c024 | SE | CC-BY-SA-4.0 | Photo by osmtch9 / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/106f991f-9e3e-4688-8394-a32b47dd8bc6/items/c1688bc6-037d-4e9f-b5ad-21608ce22d79 |
+| c025 | PT | CC-BY-SA-4.0 | Photo by cquest / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/4ae5fb50-3bf7-4fa3-adf8-db9cfd9e8630/items/21cbe4dd-0acb-4826-abd8-7c270cfca9e4 |
+| c026 | PT | CC-BY-SA-4.0 | Photo by Telmo Azevedo / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/3afa5c40-5fd4-4dab-b9f7-60ce6ef0e68f/items/9a4d0978-37bc-4449-b281-e3c5f63a3f0e |
+| c027 | PT | CC-BY-SA-4.0 | Photo by Telmo Azevedo / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/e31ef8c0-09e4-475f-aac5-50b18e102d3b/items/47f682ff-079a-4a76-9eea-bead859965a9 |
+| c028 | CZ | CC-BY-SA-4.0 | Photo by wegavision / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/344cfed3-7bc9-45f5-b43b-479771aade5d/items/7f53cf74-192a-4706-9163-e7da34bf8275 |
+| c029 | CZ | CC-BY-SA-4.0 | Photo by wegavision / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/ac87782b-7cd6-4258-8aba-d43f8586de8e/items/25af5f10-2068-4bc8-ab06-2996d70e2ca2 |
+| c030 | CZ | CC-BY-SA-4.0 | Photo by wegavision / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/e6c8c3fc-bd64-494d-a859-5c03fe959d58/items/f63c4d98-eaf9-41bb-a6ea-e301b264c577 |
+| c031 | CZ | CC-BY-SA-4.0 | Photo by OSM MapperCZ / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/0743565a-4523-4a33-8831-250d82aaae77/items/222e76ca-d2ba-4591-a458-51f759c8c965 |
+| c032 | BE | CC-BY-SA-4.0 | Photo by motocultrice / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/90e5eaf9-35fc-439f-81d9-ed089dd2d0fe/items/1a257ad9-a295-4de8-9aa7-17545355e081 |
+| c033 | BE | CC-BY-SA-4.0 | Photo by motocultrice / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/cfef15eb-4a22-4815-8aeb-c2183854779e/items/71238884-204f-4fed-b486-01544a9be0f4 |
+| c034 | BE | CC-BY-SA-4.0 | Photo by motocultrice / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/cd1d1829-7554-4dfa-b3d6-b2bc124a668a/items/3990f83f-fee2-49d6-bdab-1abcd3c5d796 |
+| c035 | BE | CC-BY-SA-4.0 | Photo by motocultrice / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/6571265d-4bf1-4c6c-b5fd-1fd5fafd40d5/items/621b353b-a49b-4062-8d2d-7245610ac5b0 |
+| c036 | AT | CC-BY-SA-4.0 | Photo by mapcomplete / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/14ea2dff-2d5f-4134-9a9c-0b7ff34d87aa/items/abed66e3-e858-42a5-acc5-477893756370 |
+| c037 | CH | CC-BY-SA-4.0 | Photo by mapcomplete / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/14ea2dff-2d5f-4134-9a9c-0b7ff34d87aa/items/374e6225-f950-4997-9c95-631c8f8a0a73 |
+| c038 | CH | CC-BY-SA-4.0 | Photo by OneOSMUser / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/d4235b97-c511-4c80-9cdd-6a7011ab665c/items/15567184-8b42-404e-94ad-8a29b5af31e6 |
+| c039 | CH | CC-BY-SA-4.0 | Photo by stillhart / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/7a55593c-87a5-4670-87cc-f5acca456d87/items/7d35a0a1-7558-4f8b-8d13-fa81da97fee3 |
+| c040 | DK | etalab-2.0 | Photo by elgaard@agol.dk / Panoramax contributors, etalab-2.0 | https://api.panoramax.xyz/api/collections/6ca7f38b-bd33-4699-9b2f-10d15a807212/items/d769700e-76dd-4c6e-aa6f-7765df452a9f |
+| c041 | DK | CC-BY-SA-4.0 | Photo by Niels Elgaard Larsen / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/ed82262f-ac64-4adc-a5f4-1d56f991cfc4/items/cc6215d4-9111-4ca5-bbd7-c5e2dfa37e61 |
+| c042 | DK | CC-BY-SA-4.0 | Photo by Niels Elgaard Larsen / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/65a9c616-92a3-4e48-95bd-8c6525ed2233/items/6a54187f-1fa6-4e21-8975-c54c0ce99b83 |
+| c043 | DK | CC-BY-SA-4.0 | Photo by Niels Elgaard Larsen / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/62b1d56b-921b-4073-a949-66a82d17ed1e/items/293c0ed8-3504-47fa-a653-ffc500ae0057 |
+| c044 | FI | CC-BY-SA-4.0 | Photo by unnerving_duck / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/776ce161-fa7e-4708-94a8-40096ea41e61/items/8d7c7ec6-725b-4405-ac77-7edc025c3e10 |
+| c045 | JP | CC-BY-SA-4.0 | Photo by Irvin Chen / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/d9b28583-a382-4ed9-949e-01ef1fbafbe5/items/140d8d3c-176e-4ee7-a469-126b52e5bf55 |
+| c046 | AR | CC-BY-SA-4.0 | Photo by Bastian Greshake Tzovaras / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/c1a94254-6d8c-406a-923c-045896edcd88/items/a28fe47a-8c63-4f4b-b2f5-384889808e82 |
+| c047 | TR | CC-BY-SA-4.0 | Photo by burakonder / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/1bb423fd-bd9a-4282-ad98-6b66ff5c4ea2/items/7dc2ea65-b4f0-4ee5-8066-587fb849ee58 |
+| c048 | TR | CC-BY-SA-4.0 | Photo by Robot8A / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/ab96f296-c678-4df4-9dce-fa43567dcb9c/items/142fca73-a11e-4e26-8f9f-c1e7f6f727a9 |
+| c049 | KR | CC-BY-SA-4.0 | Photo by Anonymous897234 / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/cfa2e271-22b9-4676-8430-b6039b902902/items/17c8863a-347a-4b11-b641-7869aac27988 |
+| c050 | KR | CC-BY-SA-4.0 | Photo by Anonymous897234 / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/9218c94e-5044-4e2a-abba-6f5dc8bfc728/items/e023e309-34bf-49f1-9732-ab8537cdc734 |
+| c051 | KR | CC-BY-SA-4.0 | Photo by Anonymous897234 / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/42a3ab97-7174-498f-9de7-ed8a060c476d/items/7f2121c8-cd78-4623-bf9b-2228df425372 |
+| c052 | KR | CC-BY-SA-4.0 | Photo by Anonymous897234 / Panoramax contributors, CC-BY-SA-4.0 | https://api.panoramax.xyz/api/collections/5dd815f6-9baa-44ea-a0b4-4a85373f98c2/items/5bf4be0b-3760-4bdf-a07f-e3bd5f0591b0 |

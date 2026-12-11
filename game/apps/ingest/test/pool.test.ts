@@ -1,4 +1,6 @@
 import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -70,5 +72,60 @@ describe('buildPool', () => {
       countries: loadCountries(),
     });
     expect(entries).toEqual([]);
+  });
+
+  it('skips a candidate whose image cannot be fetched and numbers the rest without gaps', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pool-'));
+    const jpeg = await sharp({ create: { width: 10, height: 10, channels: 3, background: '#000' } }).jpeg().toBuffer();
+    const entries = await buildPool({
+      candidates: [candidate(1, 48.86, 2.35), candidate(2, 35.68, 139.69)],
+      fetchImage: async (url) => {
+        if (url.endsWith('/1.jpg')) throw new Error('HTTP 404');
+        return new Uint8Array(jpeg);
+      },
+      outDir: dir,
+      countries: loadCountries(),
+    }).catch(() => []);
+    expect(entries.map((e) => [e.id, e.country])).toEqual([['c001', 'JP']]);
+  });
+});
+
+describe('committed fixture pool', () => {
+  const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'fixtures', 'pool');
+
+  it('has at least 50 clues from at least 15 countries', () => {
+    expect(existsSync(join(dir, 'pool.json')), 'fixtures/pool/pool.json exists').toBe(true);
+    const pool = loadPool(dir);
+    expect(pool.length).toBeGreaterThanOrEqual(50);
+    expect(new Set(pool.map((c) => c.country)).size).toBeGreaterThanOrEqual(15);
+    expect(new Set(pool.map((c) => c.id)).size, 'ids are unique').toBe(pool.length);
+  });
+
+  it('every clue has a position, a valid country, a licence, an attribution and a metadata-free image', async () => {
+    const pool = loadPool(dir);
+    const countries = loadCountries();
+    for (const c of pool) {
+      expect(c.lat, c.id).toBeGreaterThanOrEqual(-90);
+      expect(c.lat, c.id).toBeLessThanOrEqual(90);
+      expect(c.lon, c.id).toBeGreaterThanOrEqual(-180);
+      expect(c.lon, c.id).toBeLessThanOrEqual(180);
+      expect(c.country, c.id).toMatch(/^[A-Z]{2}$/);
+      expect(countryAt(countries, c.lat, c.lon), `${c.id} country matches its position`).toBe(c.country);
+      expect(c.licence, c.id).toBeTruthy();
+      expect(c.attribution, c.id).toContain('Panoramax');
+      expect(c.source.name).toBe('panoramax');
+      const file = join(dir, 'images', c.image);
+      expect(existsSync(file), `${c.image} exists`).toBe(true);
+      const meta = await sharp(file).metadata();
+      expect(meta.format, c.image).toBe('jpeg');
+      expect(meta.exif, `${c.image} has no EXIF`).toBeUndefined();
+      expect(meta.icc, `${c.image} has no ICC`).toBeUndefined();
+      expect(meta.xmp, `${c.image} has no XMP`).toBeUndefined();
+    }
+  });
+
+  it('ships an attribution file naming every clue', () => {
+    const text = readFileSync(join(dir, 'ATTRIBUTION.md'), 'utf8');
+    for (const c of loadPool(dir)) expect(text, c.id).toContain(`| ${c.id} |`);
   });
 });

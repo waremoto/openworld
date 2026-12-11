@@ -36,7 +36,13 @@ export async function buildPool(options: BuildOptions): Promise<PoolEntry[]> {
     const country = countryAt(options.countries, c.lat, c.lon);
     if (!country) continue;
     const id = `c${String(n).padStart(3, '0')}`;
-    const jpeg = await reencode(await options.fetchImage(c.imageUrl));
+    let jpeg: Uint8Array;
+    try {
+      jpeg = await reencode(await options.fetchImage(c.imageUrl));
+    } catch (error) {
+      console.warn(`skipping ${c.sourceId}: ${(error as Error).message}`);
+      continue;
+    }
     writeFileSync(join(imagesDir, `${id}.jpg`), jpeg);
     entries.push({
       id,
