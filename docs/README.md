@@ -26,3 +26,7 @@ Reference describes the verified current system; research describes possibilitie
 design records intended architecture; archive preserves settled history. Product
 docs remain in docs/. Harness history, trackers, handoffs, QA and procedures live
 in docs/orkest/. Existing legacy paths remain readable until safe migration commits.
+
+## Implementation trackers
+
+- [OW-1: OPENWORLD_GOAL1](orkest/openworld_goal1.imp.md) — plan-only.

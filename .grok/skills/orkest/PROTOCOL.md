@@ -136,6 +136,11 @@ branch; otherwise use the default. A project may declare its own layout in
 `integration` overrides the inference, and `also` lists globs of further long-lived
 working branches. Attended runs and Update accept the integration branch or a
 declared one and refuse any other; unattended runs still keep their own branch.
+A runner (Orkest's launcher, a Paperclip task) may instead name the run's branch in
+`ORKEST_RUN_BRANCH`: when it equals the current branch the helper accepts it for that
+session, with no `.orkest/branches.json` edit or commit, and an unattended run takes
+it as its own branch when `--own-branch` is absent. It never makes the integration
+branch an unattended run's own.
 A malformed layout fails closed and `doctor` reports it. Report stale branches. A skill never performs
 the release merge back to default. Branch cleanup requires old, zero-ahead,
 no-worktree graph proof and `git branch -d`; patch-equivalent class C is a report
@@ -190,6 +195,16 @@ refuses because an edit overlaps a migrated file, nothing changes and migration 
 
 Origin determines the lane; a person leaving a session open does not make it AFK.
 A scheduler/AFK run requires its explicit existing target and own branch/worktree.
+One exception (Rule 24, v0.1-472): with no tracker, it may bootstrap one from a
+goal file a person committed, named at `start --goal FILE` and `bootstrap --goal
+FILE`. The file must be a regular file tracked at HEAD, unchanged in the index and
+worktree, outside the harness's own documents, last committed before the run started
+on the integration branch (or under a runner's `ORKEST_RUN_BASE`) and not by the run
+(its Session-Id or Orkest-Run trailer), with a heading containing "Done when"
+followed by a numbered or bulleted list. Bootstrap copies that list verbatim into the tracker's `## Acceptance (goal)`
+section with the file's blob; from then on verify, checkpoint and promote refuse if
+the file changed. Without such a goal the refusal stands, and adopt stays
+interactive-only.
 It cannot start with any unchecked human box or repo-scope agent-blocked marker;
 cannot tick human boxes, edit peer trackers, write outside its worktree, change
 branches, merge, rebase, push, run any submodule operation, migrate, promote or

@@ -150,6 +150,175 @@ def descends_from(repo, commit):
                           capture_output=True).returncode == 0
 
 
+GOAL_HEADING = re.compile(r'(?i)^#{1,6}[ \t]+.*\bdone[ -]when\b')
+GOAL_ITEM = re.compile(r'^[ \t]*(?:[-*+]|\d+[.)])[ \t]+\S')
+
+
+def goal_file(repo, name, base, session):
+    """H-6 (GDE-24): the goal file a person committed, which alone lets the unattended lane bootstrap a tracker.
+
+    It must be tracked at HEAD and unchanged in the index and the worktree; its last commit must precede the run
+    (`base`, the run's start) and carry neither this session's Session-Id nor the runner's Orkest-Run trailer; it must
+    hold a heading with "Done when" followed by a numbered or bulleted list. Returns path, blob, commit and the list's
+    lines as written; raises a Rule 24 refusal naming the file otherwise."""
+    name = str(name or '').replace('\\', '/').strip()
+
+    def refuse(why):
+        raise ValueError('Rule 24: goal file ' + (name or '(none)') + ' ' + why + '; an unattended run bootstraps only '
+                         'from a goal a person committed')
+    if (not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*', name) or
+            '..' in name.split('/')):
+        refuse('must be a plain repository-relative path (letters, digits, `_`, `.`, `-`, `/`)')
+    if name in SHARED_DOCS or name.startswith('docs/orkest/'):
+        refuse('is a document the harness writes itself')
+    listed = git(repo, 'ls-tree', 'HEAD', '--', name, optional=True).split()
+    if len(listed) < 3 or listed[1] != 'blob':
+        refuse('is not committed at HEAD')
+    if listed[0] not in ('100644', '100755'):
+        refuse('must be a regular file at HEAD, not a link')
+    blob = listed[2]
+    path = repo / name
+    if (git(repo, 'diff', '--name-only', 'HEAD', '--', name, optional=True) or path.is_symlink() or
+            not path.is_file()):
+        refuse('changed since its last commit (index or worktree)')
+    commit = git(repo, 'log', '-1', '--format=%H', 'HEAD', '--', name)
+
+    def ancestor(of):
+        return bounded(['git', '-C', str(repo), 'merge-base', '--is-ancestor', commit, of],
+                       capture_output=True).returncode == 0
+    if base and commit != base and not ancestor(base):
+        refuse('was committed during this run (after its start)')
+    # The run commits on its own branch only, so a goal it wrote itself (even with a bare `git commit`) is never on
+    # the integration branch. A runner that writes the goal names its launch commit in ORKEST_RUN_BASE instead.
+    anchor = (os.environ.get('ORKEST_RUN_BASE') or '').strip()
+    if anchor:
+        if not git(repo, 'rev-parse', '--verify', '--quiet', anchor + '^{commit}', optional=True):
+            refuse('cannot be anchored: ORKEST_RUN_BASE names no commit')
+        where = 'the runner\'s ORKEST_RUN_BASE ' + anchor[:12]
+    else:
+        branch = integration_branch(repo)
+        if not branch:
+            refuse('cannot be anchored: no integration branch, and no ORKEST_RUN_BASE')
+        remote = 'refs/remotes/origin/' + branch
+        anchor = remote if git(repo, 'rev-parse', '--verify', '--quiet', remote, optional=True) else 'refs/heads/' + branch
+        where = anchor.replace('refs/heads/', '').replace('refs/remotes/', '')
+    if not ancestor(anchor):
+        refuse('was not committed on ' + where + ' (a goal the run commits itself never counts)')
+    message = git(repo, 'show', '-s', '--format=%B', commit)
+    run_id = (os.environ.get('ORKEST_RUN_ID') or '').strip()
+    if (session and re.search(r'(?mi)^Session-Id:[ \t]*' + re.escape(session) + r'[ \t]*$', message)) or (
+            run_id and re.search(r'(?mi)^Orkest-Run:[ \t]*' + re.escape(run_id) + r'[ \t]*$', message)):
+        refuse('was last committed by this run')
+    items, inside, fenced = [], False, False
+    text = git(repo, 'cat-file', 'blob', blob).lstrip('\ufeff')
+    for line in text.splitlines():
+        if re.match(r'^[ \t]{0,3}(```|~~~)', line):
+            fenced = not fenced
+            if items:
+                break
+            continue
+        if fenced:
+            continue
+        if re.match(r'^#{1,6}[ \t]', line):
+            if items:
+                break
+            inside = bool(GOAL_HEADING.match(line))
+            continue
+        if not inside or not line.strip():
+            continue
+        if GOAL_ITEM.match(line) or (items and line[:1] in ' \t'):
+            items.append(line.rstrip())
+        elif items:
+            break
+    if not items:
+        refuse('has no "Done when" heading followed by a numbered or bulleted list')
+    return dict(path=name, blob=blob, commit=commit, items=items)
+
+
+def goal_section(goal):
+    """The tracker's acceptance section: the goal named, its blob, and its done-when lines quoted as written."""
+    return ('## Acceptance (goal)\n\n> goal: ' + goal['path'] + '\n> goal-blob: ' + goal['blob'] + '\n>\n' +
+            ''.join('> ' + line + '\n' for line in goal['items']) + '\n')
+
+
+def goal_guard(repo, tracker, goal=None):
+    """H-6 (GDE-24): a tracker bootstrapped from a goal file refuses verify, checkpoint and promote once that file
+    differs from the blob recorded at bootstrap, at HEAD or in the index or worktree. The run reads its goal only.
+
+    `goal` is the run state's record (path, blob, items), which the run cannot edit through the tracker: with it the
+    tracker must still hold exactly the section bootstrap wrote, once. Without it the tracker's record is used."""
+    text = (repo / tracker['path']).read_text(encoding='utf-8')
+    headings = re.findall(r'(?m)^## Acceptance \(goal\)[ \t]*$', text)
+    if goal:
+        if len(headings) != 1 or goal_section(goal).rstrip('\n') not in text.replace('\r\n', '\n'):
+            raise ValueError('Rule 24: the tracker\'s ## Acceptance (goal) section no longer matches what bootstrap '
+                             'wrote from ' + goal['path'] + '; restore it')
+        name, blob = goal['path'], goal['blob']
+    else:
+        section = re.search(r'(?ms)^## Acceptance \(goal\)[ \t]*\n(.*?)(?=^## |\Z)', text)
+        if not section:
+            return
+        if len(headings) != 1:
+            raise ValueError('Rule 24: the tracker holds more than one ## Acceptance (goal) section')
+        name = re.search(r'(?m)^> goal:[ \t]*(\S+)[ \t]*$', section.group(1))
+        blob = re.search(r'(?m)^> goal-blob:[ \t]*([0-9a-f]{40,64})[ \t]*$', section.group(1))
+        if not name or not blob:
+            raise ValueError('Rule 24: the tracker\'s goal record (goal, goal-blob) is incomplete')
+        name, blob = name.group(1), blob.group(1)
+    if (git(repo, 'rev-parse', '--verify', '--quiet', 'HEAD:' + name, optional=True) != blob or
+            git(repo, 'diff', '--name-only', 'HEAD', '--', name, optional=True) or not (repo / name).is_file()):
+        raise ValueError('Rule 24: goal file ' + name + ' changed since bootstrap (blob ' + blob[:12] + '); the run '
+                         'reads its goal and never changes it: restore it, or a person re-plans the tracker')
+
+
+def session_flag(options, session):
+    """` --session <id>` when the helper made the session itself: nothing in the environment would name it again."""
+    if session and not session_id(dict(options, session=None)):
+        return ' --session ' + session
+    return ''
+
+
+def helper_command(repo):
+    """The helper's own command line prefix, as `next_command` spells it."""
+    return 'python -X utf8 ' + str(Path(__file__).resolve()) + ' --repo ' + str(migration.repository(repo))
+
+
+def goal_pointer(repo, options):
+    """H-6 (GDE-24): what an unattended `next` with no run answers when a goal file can start one, else None."""
+    session = session_id(options)
+    # With no session variable (a container), the pending run is the single run-lock holder's (GDE-25).
+    pending = read_session_json(repo, 'pending', session)
+    goal = (pending.get('options') or {}).get('goal')
+    if goal:
+        return dict(action='bootstrap', goal=goal, session=pending.get('session'),
+                    reason='Draft the tracker from ' + goal + ' and bootstrap it',
+                    next_command=helper_command(repo) + session_flag(options, pending.get('session')) +
+                    ' bootstrap --lane unattended --goal ' + goal + ' --name <NAME> --input-file <draft.md>')
+    names = sorted((p.name for p in repo.iterdir() if p.is_file() and re.fullmatch(r'(?i)goal[^/\\]*\.md', p.name)),
+                   key=lambda n: (n != 'GOAL.md', n.lower()))
+    head = git(repo, 'rev-parse', 'HEAD')
+    for name in names:
+        try:
+            goal = goal_file(repo, name, head, session)
+        except ValueError:
+            continue
+        branch = current_branch(repo)
+        return dict(action='bootstrap', goal=goal['path'], reason=(
+            'No run yet; ' + goal['path'] + ' is a committed goal with a Done-when list: start from it, then '
+            '`bootstrap --goal ' + goal['path'] + '`'),
+            next_command=helper_command(repo) + ' start <description> --lane unattended --goal ' + goal['path'] +
+            ('' if branch == DETACHED else ' --own-branch ' + branch))
+    return None
+
+
+def runner_branch():
+    """H-2 (GDE-23): the branch a runner (Orkest's launcher, a Paperclip task) declared for this session, or None.
+
+    It is read from the session's environment only, so nothing is written to or committed in BRANCH_FILE."""
+    value = (os.environ.get('ORKEST_RUN_BRANCH') or '').strip()
+    return value if value and value != DETACHED else None
+
+
 def branch_policy(repo):
     path = migration.checked_path(repo, BRANCH_FILE)
     return parse_branch_policy(path.read_text(encoding='utf-8') if path.is_file() else None)
@@ -275,24 +444,24 @@ def preflight(repo, tracker, options):
     if git(repo, 'diff', '--name-only', '--diff-filter=U'):
         raise ValueError('Unresolved merge conflicts')
     if lane(options) == 'unattended':
-        if not tracker:
+        if not tracker and not options.get('goal'):
             raise ValueError('Rule 24: unattended runs require their explicit existing target')
         if branch == DETACHED:
             # The AFK worker and the runner sandbox use `git worktree add --detach`: that worktree is the run's own.
             if options.get('own_branch') or not linked_worktree(repo):
                 raise ValueError('Rule 24: a detached HEAD is a run\'s own only in a linked worktree with no '
                                  '--own-branch; otherwise check out the run\'s own branch')
-        elif branch != options.get('own_branch') or branch == integration_branch(repo):
+        elif branch != (options.get('own_branch') or runner_branch()) or branch == integration_branch(repo):
             raise ValueError('Rule 24: unattended run must remain on its own branch')
-        if any(box['human'] and not box['checked'] for box in tracker['boxes']):
+        if tracker and any(box['human'] and not box['checked'] for box in tracker['boxes']):
             raise ValueError('Rule 24: unchecked human box blocks the whole tracker')
-        text = (repo / tracker['path']).read_text(encoding='utf-8')
+        text = (repo / tracker['path']).read_text(encoding='utf-8') if tracker else ''
         if re.search(r'(?im)^>\s*agent-blocked\b', text):
             raise ValueError('Rule 24: repo-scope agent-blocked tracker')
     elif branch == DETACHED:
         raise ValueError('Wrong branch: HEAD is detached; check out the live integration branch %s' %
                          integration_branch(repo))
-    elif not branch_allowed(branch, integration_branch(repo), branch_policy(repo)):
+    elif branch != runner_branch() and not branch_allowed(branch, integration_branch(repo), branch_policy(repo)):
         raise ValueError('Wrong branch: use the live integration branch %s, or declare this branch in %s' % (
             integration_branch(repo), BRANCH_FILE))
     if tracker:
@@ -817,6 +986,11 @@ def start(repo, query='', options=None):
         # A person moved it to blocked on the board (v0.1-468): no run starts until a person moves it back.
         return dict(result, action='stopped', reason='On hold by %s on the board: %s. Move it out of Blocked to '
                     'release it' % (hold.get('actor') or 'a person', hold.get('reason') or 'no reason given'))
+    if options.get('goal') and not target and lane(options) == 'unattended':
+        # H-6 (GDE-24): the person's committed goal stands in for the missing tracker; checked before any lock.
+        options['goal'] = goal_file(repo, options['goal'], git(repo, 'rev-parse', 'HEAD'), session_id(options))['path']
+    else:
+        options['goal'] = None
     preflight(repo, target, options)
     import orkest_budget
     budget = orkest_budget.check(repo, options, sys.modules[__name__])
@@ -907,7 +1081,7 @@ def start(repo, query='', options=None):
             release(repo, dict(options, session=session))
             raise
     saved_options = {key: options.get(key) for key in
-                     ('no_commit', 'no_promote', 'stop_at', 'own_branch')}
+                     ('no_commit', 'no_promote', 'stop_at', 'own_branch', 'goal')}
     saved_options.update(lane=lane(options), person_invoked=lane(options) == 'interactive', default_run=True)
     state = dict(schema=1, session=session, target=target['path'] if target else None,
                  query=query, branch=result['branch'], base=git(repo, 'rev-parse', 'HEAD'),
@@ -925,6 +1099,8 @@ def start(repo, query='', options=None):
                 (state['branch'] != DETACHED or descends_from(repo, previous.get('base', state['base'])))):
             state['phases'] = previous.get('phases', {})
             state['base'] = previous.get('base', state['base'])
+        if previous.get('target') == target['path'] and previous.get('goal'):
+            state['goal'] = previous['goal']  # H-6: the goal guard's record survives a restarted run
         state['facts'].update(previous.get('facts', {}))
         state['facts']['compatibility_verified'] = result['compatibility_verified']
         save_json(state_path(repo, key), state)
@@ -935,6 +1111,8 @@ def start(repo, query='', options=None):
     if options.get('stop_at') == initial:
         release(repo, dict(options, session=session))
         return dict(result, action='stopped', session=session, reason='Explicit stop before ' + initial)
+    if options.get('goal'):
+        result = dict(result, goal=options['goal'])
     return dict(result, action=initial, session=session, migration_pending=pending, budget=budget,
                 reason='Establish exact phase scope before source edits' if target else 'Draft grounded phases from repository context')
 
@@ -983,8 +1161,15 @@ def bootstrap(repo, options):
     if not session or owner.get('session') != session or owner.get('target') != '<bootstrap>':
         raise ValueError('Bootstrap requires the owning pending run')
     saved = pending.get('options', {})
+    goal = None
     if lane(options) == 'unattended' or saved.get('lane') == 'unattended':
-        raise ValueError('Rule 24: unattended bootstrap is forbidden')
+        # H-6 (GDE-24): only from the goal file named at start, still committed by a person and unchanged.
+        if not options.get('goal') or not saved.get('goal') or lane(options) != saved.get('lane'):
+            raise ValueError('Rule 24: unattended bootstrap is forbidden')
+        if str(options['goal']).replace('\\', '/').strip() != saved['goal']:
+            raise ValueError('Rule 24: goal file ' + str(options['goal']) + ' is not the goal this run started with (' +
+                             saved['goal'] + ')')
+        goal = goal_file(repo, saved['goal'], pending.get('base'), session)
     preflight(repo, None, saved)
     if git(repo, 'rev-parse', 'HEAD') != pending.get('base'):
         raise ValueError('Repository advanced since bootstrap preflight; restart discovery')
@@ -1003,6 +1188,8 @@ def bootstrap(repo, options):
         raise ValueError('Draft contains placeholders or unearned checked boxes')
     if re.search(r'(?m)^\s*\*\*Resolution:\*\*\s*$', draft):
         raise ValueError('Draft has unresolved Open Questions')
+    if re.search(r'(?mi)^#{1,6}[ \t]+Acceptance \(goal\)', draft):
+        raise ValueError('Draft may not hold an Acceptance (goal) section; bootstrap writes it from the goal file')
     identities = []
     # Descriptions collide casefolded across every tracker suffix and lifecycle folder.
     legacy = [*repo.glob('docs/*.md'), *(repo / 'docs/impl').rglob('*.md')]
@@ -1037,6 +1224,9 @@ def bootstrap(repo, options):
     else:
         body = body.replace('# ' + identity + ': ' + name + '\n',
                             '# ' + identity + ': ' + name + '\n\n> Updated: ' + date + '\n', 1)
+    if goal:
+        at = body.find('\n## Implementation Status')
+        body = body + '\n' + goal_section(goal) if at < 0 else body[:at + 1] + goal_section(goal) + body[at + 1:]
     parsed = parse_tracker(body, target)
     if parsed['errors'] or not parsed['boxes'] or not 1 <= len(parsed['phases']) <= 6:
         raise ValueError('Invalid draft phases/boxes: ' + '; '.join(parsed['errors']))
@@ -1096,6 +1286,8 @@ def bootstrap(repo, options):
                         migration.atomic_write(path, content)
         raise
     pending.update(target=target, bootstrap_commit=commit, bootstrap_preview=preview)
+    if goal:
+        pending['goal'] = dict(path=goal['path'], blob=goal['blob'], commit=goal['commit'], items=goal['items'])
     save_json(state_path(repo, identity), pending)
     save_session_json(repo, 'active', session, dict(target=target, key=identity))
     relabel_lock(repo, session, target)
@@ -1388,6 +1580,10 @@ def run_step(repo, options):
     repo = migration.repository(repo)
     active = read_session_json(repo, 'active', session_id(options))
     if not active.get('key'):
+        if options['command'] == 'next' and lane(options) == 'unattended':
+            pointer = goal_pointer(repo, options)
+            if pointer:
+                return pointer
         raise ValueError('Start a resolved target before running a step')
     state_file = state_path(repo, active['key'])
     state = read_json(state_file, {})
@@ -1398,6 +1594,8 @@ def run_step(repo, options):
     if lane(options) != saved['lane']:
         raise ValueError('Execution lane changed; restart through preflight')
     preflight(repo, tracker, saved)
+    if options['command'] in ('verify', 'checkpoint', 'promote'):
+        goal_guard(repo, tracker, state.get('goal'))
     if state['session'] == session_id(options) and not options.get('dry') and not lock_fields(repo, session_id(options)):
         if state.get('released_at'):
             # This session gave the lock up itself; a step must not take it back behind the person's back.
@@ -1426,7 +1624,7 @@ def run_step(repo, options):
         if state.get('budget_decision'):
             value['budget'] = state['budget_decision']
         return value
-    if options['command'] in ('next', 'plan', 'qa-pass', 'logbook', 'commit-phase', 'audit', 'promote'):
+    if options['command'] in ('next', 'plan', 'qa-pass', 'logbook', 'commit-phase', 'commit-run', 'audit', 'promote'):
         import orkest_budget
         budget = orkest_budget.check(repo, dict(options, harness=saved.get('harness')), sys.modules[__name__], state)
         if budget.get('snapshot'):
@@ -1439,57 +1637,18 @@ def run_step(repo, options):
             release(repo, options)
             return dict(action='stopped', reason=budget['reason'], budget=budget)
     if options['command'] == 'next':
-        facts = dict(lock_owned=True, branch_ok=True, worktree_ok=True, layout=layout(repo),
-                     compatibility_verified=compatibility_verified(repo), source_counts={}, plans={},
-                     commits={}, verification={}, phase_heads={}, verify_tiers={}, test_changes={})
-        for number in tracker['phases']:
-            record = state.get('phases', {}).get(number)
-            if adopted_phase(tracker, number):
-                continue
-            if not record:
-                return dict(action='plan', phase=number, reason='Establish exact phase scope and existing commit evidence', budget=budget)
-            facts['source_counts'][number] = len([p for p in record['paths'] if not p.startswith('docs/') and not p.endswith(('.md', '.txt'))])
-            facts['verify_tiers'][number] = record['tier']
-            facts['test_changes'][number] = any('test' in p.lower() for p in record['paths'])
-            facts['phase_heads'][number] = record['source_head']
-            if valid_commit(repo, record.get('plan_commit')):
-                facts['plans'][number] = record['plan_commit']
-            for box_id, commit in record['commits'].items():
-                if valid_commit(repo, commit) and box_id in git(repo, 'show', '-s', '--format=%s', commit):
-                    facts['commits'][box_id] = commit
-            current = source_fingerprint(repo, record['paths'])
-            try:
-                proof = historical_phase_proof(repo, record, tracker, number) if valid_commit(repo, record.get('bookkeeping')) else phase_proof(repo, record)
-                by_project = {r['project']: r for r in proof}
-            except ValueError:
-                by_project = {}
-            if by_project:
-                facts['verification'][number] = dict(commit=record['source_head'], tier=record['tier'], exit_code=0,
-                    **{key: sum(r[key] for r in by_project.values()) for key in ('passed', 'total', 'skipped')})
-            for key in ('qa', 'logbook', 'bookkeeping'):
-                if valid_commit(repo, record.get(key)):
-                    facts.setdefault(key, {})[number] = record[key]
-        if (all(state.get('phases', {}).get(n, {}).get('bookkeeping') for n in tracker['phases'] if not adopted_phase(tracker, n)) and
-                saved.get('lane') == 'interactive' and not any(saved.get(k) for k in ('no_commit', 'no_promote', 'stop_at'))):
-            try:
-                gates = final_gates(repo, state, tracker)
-            except ValueError as error:
-                return with_budget(dict(action='blocked', reason=str(error)))
-            facts.update(reference_exists=True, bugs_clear=True, all_gates_green=True)
-            audit = state.get('final_audit', {})
-            if audit.get('head') == gates['head'] and audit.get('fingerprint') == source_fingerprint(repo, gates['owned']):
-                facts['final_audit'] = audit['head']
-        result = next_action(tracker, facts, saved)
-        if result['action'] == 'qa-pass':
-            record = state['phases'][result['phase']]
-            if record.get('pending_qa'):
-                result['action'] = 'commit-phase' if record.get('pending_logbook') else 'logbook'
+        result, final = next_step(repo, state, tracker, saved)
+        if not final:  # an unplanned phase, or the final gates refused: answered as they are
+            return dict(result, budget=budget) if result['action'] == 'plan' else with_budget(result)
         if saved.get('stop_at') == result['action']:
             result = dict(action='stopped', reason='Explicit stop before ' + result['action'])
         if result['action'] in ('stopped', 'done', 'ask'):
             release(repo, options)
         result['budget'] = budget
         return with_budget(result)
+    if options['command'] == 'commit-run':
+        with commit_lock(repo, session_id(options)):
+            return with_budget(run_bookkeeping(repo, options, state, state_file, tracker))
     phase = options.get('phase')
     if phase not in tracker['phases']:
         raise ValueError('Name an existing tracker phase')
@@ -1725,8 +1884,10 @@ def run_step(repo, options):
     text = re.sub(r'(?m)^> Updated:.*$', '> Updated: ' + datetime.date.today().isoformat(), text)
     migration.atomic_write(path, text.encode('utf-8'))
     try:
-        commit = scoped_commit(repo, saved, ('docs' if record['tier'] == 'docs' or proof_only else 'feat') + '(orkest): ' +
-                               box['id'] + (' proof-only' if proof_only else '') + ' verified checkpoint\n\n' + proof,
+        # H-1 (GDE-23): the subject says what the box built; the ceremony words go to the body.
+        commit = scoped_commit(repo, saved, checkpoint_subject('docs' if record['tier'] == 'docs' or proof_only else 'feat',
+                                                               tracker, box['id'], old) + '\n\n' +
+                               ('proof-only ' if proof_only else '') + 'verified checkpoint\n' + proof,
                                paths + [tracker['path']], state['session'])
     except (ValueError, OSError):
         migration.atomic_write(path, old.encode('utf-8'))
@@ -1736,6 +1897,33 @@ def run_step(repo, options):
     stamp_tracker(state.get('phases', {}), text)
     save_json(state_file, state)
     return with_budget(dict(action='continue', committed=True, commit=commit, box=box['id']))
+
+
+SUBJECT_LIMIT = 72
+
+
+def box_title(text, box_id):
+    """The words after a box id on its tracker line: no markdown marks, no evidence suffix, one line."""
+    match = re.search(r'(?m)^- \[[ xX]\]\s+(?:\*\*)?' + re.escape(box_id) + r'(?:\*\*)?(?![A-Za-z0-9_.-])([^\n]*)', text)
+    if not match:
+        return ''
+    title = re.split(r'\s+[\u2014\u2013-]+\s+evidence\b|\s+[\u2014\u2013-]+\s+adopted\b', match.group(1), maxsplit=1)[0]
+    title = re.sub(r'[`*]', '', title)
+    # Another box's id in the title would make that box's commit lookups match this commit too.
+    title = re.sub(r'(?<![\w.-])[A-Z][A-Z0-9_]*(?:-\d+)?(?:\.\d+)+[a-z]?(?![\w.-])', ' ', title)
+    title = re.sub(r'^[\s\u2014\u2013:.-]+', '', title)
+    return ' '.join(title.split())
+
+
+def checkpoint_subject(kind, tracker, box_id, text):
+    """`<kind>(<tracker key>): <box id> <box title>`, the title cut on a word boundary to fit SUBJECT_LIMIT."""
+    scope = (tracker.get('id') or tracker_stem(tracker['path']) or 'orkest').lower()
+    subject = kind + '(' + scope + '): ' + box_id
+    for word in box_title(text, box_id).split():
+        if len(subject) + 1 + len(word) > SUBJECT_LIMIT:
+            break
+        subject += ' ' + word
+    return subject.rstrip(',;:')
 
 
 def source_fingerprint(repo, paths):
@@ -2105,6 +2293,274 @@ def adopt(repo, options):
     return dict(action='done', committed=True, commit=commit, adopted=ids, evidence=evidence, logbook=log)
 
 
+def next_step(repo, state, tracker, saved):
+    """What `next` answers for this run, derived from Git and receipts only: no lock, no budget, no writes.
+
+    Returns (result, final): final is False for an unplanned phase and for refused final gates; `next` hands those
+    back as they are, without a stop-at check or a release."""
+    facts = dict(lock_owned=True, branch_ok=True, worktree_ok=True, layout=layout(repo),
+                 compatibility_verified=compatibility_verified(repo), source_counts={}, plans={},
+                 commits={}, verification={}, phase_heads={}, verify_tiers={}, test_changes={})
+    for number in tracker['phases']:
+        record = state.get('phases', {}).get(number)
+        if adopted_phase(tracker, number):
+            continue
+        if not record:
+            return dict(action='plan', phase=number, reason='Establish exact phase scope and existing commit evidence'), False
+        facts['source_counts'][number] = len([p for p in record['paths'] if not p.startswith('docs/') and not p.endswith(('.md', '.txt'))])
+        facts['verify_tiers'][number] = record['tier']
+        facts['test_changes'][number] = any('test' in p.lower() for p in record['paths'])
+        facts['phase_heads'][number] = record['source_head']
+        if valid_commit(repo, record.get('plan_commit')):
+            facts['plans'][number] = record['plan_commit']
+        for box_id, commit in record['commits'].items():
+            if valid_commit(repo, commit) and box_id in git(repo, 'show', '-s', '--format=%s', commit):
+                facts['commits'][box_id] = commit
+        current = source_fingerprint(repo, record['paths'])
+        try:
+            proof = historical_phase_proof(repo, record, tracker, number) if valid_commit(repo, record.get('bookkeeping')) else phase_proof(repo, record)
+            by_project = {r['project']: r for r in proof}
+        except ValueError:
+            by_project = {}
+        if by_project:
+            facts['verification'][number] = dict(commit=record['source_head'], tier=record['tier'], exit_code=0,
+                **{key: sum(r[key] for r in by_project.values()) for key in ('passed', 'total', 'skipped')})
+        for key in ('qa', 'logbook', 'bookkeeping'):
+            if valid_commit(repo, record.get(key)):
+                facts.setdefault(key, {})[number] = record[key]
+    all_bookkept = all(state.get('phases', {}).get(n, {}).get('bookkeeping') for n in tracker['phases']
+                       if not adopted_phase(tracker, n))
+    if all_bookkept and saved.get('lane') == 'interactive' and unwritten_drafts(repo, state, tracker):
+        # GDE-23.7.2: phases an unattended run closed and a person finishes: their deferred entry is written first.
+        return dict(action='commit-run', phases=unwritten_drafts(repo, state, tracker), reason=(
+            'Write the logbook entry and CONTEXT line the unattended run deferred, before the final audit')), True
+    if (all_bookkept and saved.get('lane') == 'interactive' and
+            not any(saved.get(k) for k in ('no_commit', 'no_promote', 'stop_at'))):
+        try:
+            gates = final_gates(repo, state, tracker)
+        except ValueError as error:
+            return dict(action='blocked', reason=str(error)), False
+        facts.update(reference_exists=True, bugs_clear=True, all_gates_green=True)
+        audit = state.get('final_audit', {})
+        if audit.get('head') == gates['head'] and audit.get('fingerprint') == source_fingerprint(repo, gates['owned']):
+            facts['final_audit'] = audit['head']
+    result = next_action(tracker, facts, saved)
+    if result['action'] == 'qa-pass':
+        record = state['phases'][result['phase']]
+        if record.get('pending_qa'):
+            result['action'] = 'commit-phase' if record.get('pending_logbook') else 'logbook'
+    if saved.get('lane') == 'unattended' and result['action'] == 'stopped' and result['reason'].startswith(UNATTENDED_END):
+        # H-3 (GDE-23): an unattended run is done only once a fresh clone of its HEAD passed the phases' tests.
+        covered, missing = fresh_gates_for(repo, state, tracker)
+        if missing:
+            return dict(action='fresh-gate', missing=missing,
+                        targets=sorted({name for row in missing for name in row['targets']}), reason=(
+                'An unattended run reports done only after passing `gate run --fresh` runs on HEAD that, between '
+                'them, run every phase\'s boundary proof; still missing: ' + ', '.join(
+                    'phase ' + row['phase'] for row in missing))), True
+        gate = latest_fresh_gate(covered)
+        result.update(fresh_gate=gate['id'], fresh_gates=sorted({verdict['id'] for verdict in covered.values()}))
+        if unwritten_drafts(repo, state, tracker):
+            return dict(action='commit-run', fresh_gate=gate['id'], reason=(
+                'Write the run\'s one logbook entry and CONTEXT line, covering every phase')), True
+    return result, True
+
+
+def run_bookkeeping(repo, options, state, state_file, tracker):
+    """`commit-run` (H-5, GDE-23): an unattended run's one logbook entry and CONTEXT/TODO line, for every phase."""
+    saved, session = state['options'], state['session']
+    numbers = unwritten_drafts(repo, state, tracker)
+    if not numbers:
+        if any(record.get('deferred_logbook') for record in (state.get('phases') or {}).values()):
+            raise ValueError('This run\'s bookkeeping is already committed')
+        raise ValueError('commit-run writes the bookkeeping an unattended run deferred; this run deferred none')
+    step, _ = next_step(repo, state, tracker, saved)
+    if step['action'] != 'commit-run':
+        raise ValueError('commit-run comes after every phase\'s bookkeeping (and, unattended, a passing fresh gate); '
+                         'next answers ' + step['action'] + ': ' + step.get('reason', ''))
+    covered = fresh_gates_for(repo, state, tracker)[0] if saved.get('lane') == 'unattended' else {}
+    gate = latest_fresh_gate(covered)
+    key = tracker['id'] or Path(tracker['path']).stem
+    records = state.get('phases') or {}
+    titles = [key + '.' + n for n in numbers]
+    head = git(repo, 'rev-parse', 'HEAD')
+    date = datetime.date.today().isoformat()
+    sections = dict(accomplished=[t + ': ' + item for n, t in zip(numbers, titles)
+                                  for item in records[n]['deferred_logbook']['accomplished']])
+    sections['accomplished'].extend('Fresh-clone gate ' + verdict['id'] + ' passed on ' + verdict['head_at_end'][:12] + '.'
+                                    for verdict in sorted({v['id']: v for v in covered.values()}.values(),
+                                                          key=lambda v: v.get('finished') or ''))
+    for name in ('decisions', 'blockers', 'next'):
+        sections[name] = list(dict.fromkeys(item for n in numbers for item in records[n]['deferred_logbook'][name]))
+    writes = {}
+    log = 'docs/orkest/LOGBOOK.md'
+    prefix = read_doc(migration.checked_path(repo, log), '# Logbook\n')
+    writes[log] = prefix.rstrip() + '\n\n## ' + date + ' — ' + key + ': unattended run, phases ' + ', '.join(numbers) + '\n'
+    for name in ('accomplished', 'decisions', 'blockers', 'next'):
+        writes[log] += '\n### ' + name.capitalize() + '\n\n' + ''.join('- ' + item + '\n' for item in sections[name])
+    writes[log] = follow_newlines(prefix, writes[log])
+    writes.update(rotated_logbook(repo, log, writes[log]))
+    link = '[' + key + ': ' + (tracker.get('title') or key) + '](' + posixpath.relpath(tracker['path'], 'docs') + ')'
+    for name, heading, text in [
+            ('docs/CONTEXT.md', 'Active implementation', 'Shipped ' + ', '.join(titles) + ' (unattended run); source ' +
+             head + ', executed tests, QA' + (' and fresh gate ' + gate['id'] if gate else '') + ' recorded.'),
+            ('docs/TODO.md', 'Implementation queue', ', '.join(titles) + ' Shipped (unattended run); waiting for a '
+             'person to review and promote.')]:
+        old = read_doc(migration.checked_path(repo, name), '# ' + Path(name).stem + '\n')
+        writes[name] = upsert_section(old, heading, '[' + key + ':', '- ' + link + ' — ' + text)
+    commit_existing_shared(repo, saved, session, writes, 'run bookkeeping')
+    dirty = dirty_paths(repo)
+    if dirty.intersection(writes):
+        raise ValueError('Run bookkeeping would mix existing edits: ' + ', '.join(sorted(dirty.intersection(writes))))
+    before = {name: (repo / name).read_bytes() if (repo / name).is_file() else None for name in writes}
+    try:
+        for name, content in writes.items():
+            migration.atomic_write(migration.checked_path(repo, name), content.encode('utf-8'))
+        commit = scoped_commit(repo, saved, 'docs(orkest): ' + key + ' run bookkeeping for phases ' + ', '.join(numbers),
+                               list(writes), session)
+    except (ValueError, OSError):
+        for name, content in before.items():
+            if content is None:
+                (repo / name).unlink(missing_ok=True)
+            else:
+                migration.atomic_write(repo / name, content)
+        raise
+    state['run_bookkeeping'] = commit
+    for number in numbers:  # on the phase records, which a restarted run keeps
+        records[number]['run_logbook'] = commit
+    save_json(state_file, state)
+    return dict(action='continue', committed=True, commit=commit, phases=numbers, fresh_gate=gate and gate['id'])
+
+
+UNATTENDED_END = 'Rule 24: checkpoint only'
+
+
+def unwritten_drafts(repo, state, tracker):
+    """Phases whose logbook entry an unattended run deferred and no `commit-run` has written yet, in tracker order."""
+    records = state.get('phases') or {}
+    return [n for n in tracker['phases'] if (records.get(n) or {}).get('deferred_logbook') and
+            not valid_commit(repo, records[n].get('run_logbook'))]
+
+
+def latest_fresh_gate(covered):
+    """The most recent of the fresh gates that cover the phases (the run's headline gate), or None."""
+    return max(covered.values(), key=lambda verdict: verdict.get('finished') or '', default=None)
+
+
+def boundary_targets(record):
+    """The test targets of a phase's latest accepted boundary proof (what a covering gate must name)."""
+    proof = next((r for r in reversed(record.get('tests') or []) if r.get('accepted') and r.get('expected') == 'green'
+                  and not r.get('box')), None)
+    return test_targets(proof.get('command')) if proof else []
+
+
+def fresh_gates_for(repo, state, tracker):
+    """H-3 (GDE-23): ({phase: verdict}, missing) for the planned, not adopted phases.
+
+    A phase is covered by the latest passing, qualifying `gate run --fresh` verdict on HEAD (or on a commit that only
+    documentation commits followed) whose command runs that phase's boundary proof; phases proven by different
+    commands take different gates. `missing` names each uncovered phase with the targets, or the whole command, a
+    gate still has to run."""
+    folder = metadata(repo) / 'gates'
+    records = {number: record for number, record in (state.get('phases') or {}).items()
+               if not adopted_phase(tracker, number)}
+    verdicts = []
+    if folder.is_dir():
+        head = git(repo, 'rev-parse', 'HEAD')
+        for path in folder.glob('*/verdict.json'):
+            try:
+                verdict = json.loads(path.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            if (verdict.get('fresh') and verdict.get('outcome') == 'pass' and verdict.get('qualifying') and
+                    verdict.get('head_at_end') and verdict.get('fresh_head') == verdict.get('head_at_start') and
+                    docs_only_since(repo, verdict['head_at_end'], head)):
+                verdicts.append(verdict)
+    verdicts.sort(key=lambda verdict: verdict.get('finished') or '', reverse=True)
+    covered, missing = {}, []
+    for number in [n for n in tracker['phases'] if n in records]:
+        gate = next((verdict for verdict in verdicts if not uncovered_targets(records[number], verdict.get('argv'))), None)
+        if gate:
+            covered[number] = gate
+        else:
+            missing.append(dict(phase=number, targets=uncovered_targets(records[number], [])))
+    return covered, missing
+
+
+def progress(repo, tracker, state):
+    """H-4 (GDE-23): where a run stands, for runners and boards; read-only (`status --json`, `progress.json`)."""
+    step = None
+    if state and state.get('target') == tracker['path'] and state.get('options'):
+        try:
+            result, _ = next_step(repo, state, tracker, state['options'])
+        except (ValueError, OSError, KeyError) as error:
+            result = dict(action='blocked', reason=str(error))
+        step = {key: result[key] for key in ('action', 'reason', 'phase', 'box') if result.get(key) is not None}
+    open_phases = [b['phase'] for b in tracker['boxes'] if not b['checked']]
+    phase = (step or {}).get('phase') or (open_phases[0] if open_phases else (tracker['phases'] or [None])[-1])
+    receipts = [r for record in ((state or {}).get('phases') or {}).values() for r in record.get('tests') or []]
+    last = max(receipts, key=lambda r: r.get('started_at') or '') if receipts else None
+    if last:
+        last = dict({key: last.get(key) for key in ('id', 'phase', 'box', 'project', 'expected', 'accepted', 'exit_code',
+                                                    'passed', 'total', 'skipped', 'failed', 'started_at', 'duration_s',
+                                                    'reject_reason', 'gate_id') if last.get(key) is not None},
+                    command=' '.join(map(str, last.get('command') or [])))
+    ticked = sum(1 for b in tracker['boxes'] if b['checked'])
+    return dict(schema=1, tracker=dict(id=tracker['id'], path=tracker['path'], title=tracker.get('title')),
+                phase=phase, boxes=dict(ticked=ticked, total=len(tracker['boxes'])), step=step, last_receipt=last,
+                lane=((state or {}).get('options') or {}).get('lane'), branch=current_branch(repo),
+                head=git(repo, 'rev-parse', 'HEAD'),
+                at=datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat())
+
+
+def progress_text(value):
+    key = value['tracker']['id'] or Path(value['tracker']['path']).stem
+    step = value.get('step') or {}
+    return '%s phase %s: %d of %d boxes%s' % (
+        key, value.get('phase'), value['boxes']['ticked'], value['boxes']['total'],
+        '; next ' + step['action'] + (' ' + step['box'] if step.get('box') else '') if step else '; no run recorded')
+
+
+def status_command(repo, query, options):
+    """`status [<tracker>] [--json]`: progress of the named tracker, or of this session's active run. No lock, no writes."""
+    repo = migration.repository(repo)
+    trackers = discover(repo)
+    active = read_session_json(repo, 'active', session_id(options))
+    if query:
+        resolution = resolve_target(query, trackers, active.get('target'), project_key(repo))
+        if resolution['action'] != 'run':
+            raise ValueError('No single live tracker matches ' + repr(query) + ': ' + resolution['reason'])
+        tracker = next(t for t in trackers if t['path'] == resolution['target']['path'])
+    else:
+        tracker = next((t for t in trackers if t['path'] == active.get('target')), None)
+        if not tracker:
+            raise ValueError('No active run in this session; name the tracker: status <id> --json')
+    state = read_json(state_path(repo, run_key(tracker)), {}) or {}
+    value = progress(repo, tracker, state)
+    return value if options.get('json') else dict(action='status', text=progress_text(value), **value)
+
+
+PROGRESS_COMMANDS = ('checkpoint', 'commit-phase', 'commit-run')
+
+
+def write_progress(repo, options, result):
+    """After a committed checkpoint, phase or run bookkeeping: `<git-dir>/orkest/progress.json` (best effort)."""
+    if options.get('command') not in PROGRESS_COMMANDS or not isinstance(result, dict) or not result.get('committed'):
+        return None
+    try:
+        repo = migration.repository(repo)
+        active = read_session_json(repo, 'active', session_id(options))
+        state = read_json(state_path(repo, active['key']), {}) if active.get('key') else {}
+        tracker = next((t for t in discover(repo) if t['path'] == state.get('target')), None)
+        if not tracker:
+            return None
+        value = progress(repo, tracker, state)
+        save_json(metadata(repo) / 'progress.json', value)
+        return value
+    except Exception:  # best effort: the step it reports on is already committed and must still answer
+        return None
+
+
 def boundary_step(repo, options, state, state_file, tracker, record):
     command, phase = options['command'], options['phase']
     saved, session = state['options'], state['session']
@@ -2152,9 +2608,12 @@ def boundary_step(repo, options, state, state_file, tracker, record):
     title = (tracker['id'] or Path(tracker['path']).stem) + '.' + phase
     state_label = 'Executed, unverified preview' if saved.get('no_commit') else 'Shipped'
     writes = {}
+    # H-5 (GDE-23): an unattended run commits the tracker status and QA report per phase; its logbook entry and the
+    # CONTEXT/TODO line are written once by `commit-run` at the end of the run.
+    deferred = saved.get('lane') == 'unattended'
     key = tracker['id'] or Path(tracker['path']).stem
     link = '[' + key + ': ' + (tracker.get('title') or key) + '](' + posixpath.relpath(tracker['path'], 'docs') + ')'
-    for name, heading, text in [
+    for name, heading, text in [] if deferred else [
             ('docs/CONTEXT.md', 'Active implementation', state_label + ' ' + title + '; source ' + record['source_head'] + ', executed tests and QA recorded.'),
             ('docs/TODO.md', 'Implementation queue', title + ' ' + state_label + '; continue the next runnable phase.')]:
         path = migration.checked_path(repo, name)
@@ -2168,14 +2627,15 @@ def boundary_step(repo, options, state, state_file, tracker, record):
     text = re.sub(r'(?m)^> Updated:.*$', '> Updated: ' + date, text)
     writes[target] = text.rstrip() + '\n\n### Phase ' + phase + ' QA — ' + date + '\n\n' + (
         'Advisory findings: ' + '; '.join(report['findings']) if report['findings'] else 'No mechanical QA findings.') + '\n'
-    log = 'docs/LOGBOOK.md' if state.get('migration_pending') and not tracked_logbook(repo) else 'docs/orkest/LOGBOOK.md'
-    path = migration.checked_path(repo, log)
-    prefix = read_doc(path, '# Logbook\n')
-    writes[log] = prefix.rstrip() + '\n\n## ' + date + ' — ' + title + '\n'
-    for key in ('accomplished', 'decisions', 'blockers', 'next'):
-        writes[log] += '\n### ' + key.capitalize() + '\n\n' + ''.join('- ' + item + '\n' for item in draft[key])
-    writes[log] = follow_newlines(prefix, writes[log])
-    writes.update(rotated_logbook(repo, log, writes[log]))
+    if not deferred:
+        log = 'docs/LOGBOOK.md' if state.get('migration_pending') and not tracked_logbook(repo) else 'docs/orkest/LOGBOOK.md'
+        path = migration.checked_path(repo, log)
+        prefix = read_doc(path, '# Logbook\n')
+        writes[log] = prefix.rstrip() + '\n\n## ' + date + ' — ' + title + '\n'
+        for key in ('accomplished', 'decisions', 'blockers', 'next'):
+            writes[log] += '\n### ' + key.capitalize() + '\n\n' + ''.join('- ' + item + '\n' for item in draft[key])
+        writes[log] = follow_newlines(prefix, writes[log])
+        writes.update(rotated_logbook(repo, log, writes[log]))
     report_path = record.get('report_path') or 'docs/orkest/qa/' + (tracker['id'] or Path(target).stem) + '-' + phase + '.json'
     writes[report_path] = json.dumps(report, indent=2, ensure_ascii=False) + '\n'
     commit_existing_shared(repo, saved, session, writes, 'phase ' + phase + ' bookkeeping')
@@ -2187,7 +2647,8 @@ def boundary_step(repo, options, state, state_file, tracker, record):
         for name, content in writes.items():
             migration.atomic_write(migration.checked_path(repo, name), content.encode('utf-8'))
         commit = None if saved.get('no_commit') else scoped_commit(repo, saved,
-            'docs(orkest): ' + title + ' QA and phase bookkeeping', list(writes), session)
+            'docs(orkest): ' + title + (' QA and phase status (logbook and CONTEXT at the end of the run)' if deferred
+                                        else ' QA and phase bookkeeping'), list(writes), session)
     except (ValueError, OSError):
         for name, content in before.items():
             if content is None:
@@ -2197,6 +2658,8 @@ def boundary_step(repo, options, state, state_file, tracker, record):
         raise
     if commit:
         record.update(qa=commit, logbook=commit, bookkeeping=commit, report_path=report_path)
+        if deferred:
+            record['deferred_logbook'] = draft
         stamp_tracker(state.get('phases', {}), writes[target])
     save_json(state_file, state)
     return dict(action='continue' if commit else 'stopped', committed=bool(commit), commit=commit)
@@ -2264,6 +2727,8 @@ def final_gates(repo, state, tracker):
         record = state.get('phases', {}).get(phase, {})
         if not record or any(not valid_commit(repo, record.get(key)) for key in ('qa', 'logbook', 'bookkeeping')):
             raise ValueError('Every phase needs committed QA/logbook/bookkeeping')
+        if record.get('deferred_logbook') and not valid_commit(repo, record.get('run_logbook')):
+            raise ValueError('Phase ' + phase + '\'s logbook entry was deferred by an unattended run: run commit-run')
         for box in (b for b in tracker['boxes'] if b['phase'] == phase and not b['adopted']):
             commit = record['commits'].get(box['id'])
             if not valid_commit(repo, commit) or box['id'] not in git(repo, 'show', '-s', '--format=%s', commit):
@@ -2463,7 +2928,8 @@ def test_counts(output):
     return result
 
 
-CONTINUE = ('plan', 'bootstrap', 'tdd', 'commit-box', 'verify', 'qa-pass', 'logbook', 'commit-phase', 'audit', 'promote')
+CONTINUE = ('plan', 'bootstrap', 'tdd', 'commit-box', 'verify', 'qa-pass', 'logbook', 'commit-phase', 'fresh-gate',
+            'commit-run', 'audit', 'promote')
 
 
 def guide(repo, command, result):
@@ -2471,11 +2937,20 @@ def guide(repo, command, result):
     action = result.get('action')
     if command not in ('start', 'next') or action not in CONTINUE:
         return result
-    base = 'python -X utf8 ' + str(Path(__file__).resolve()) + ' --repo ' + str(migration.repository(repo))
-    if action == 'bootstrap':
+    if result.get('next_command'):  # an answer that already names its call (the goal pointer)
+        return result
+    base = helper_command(repo) + session_flag({}, result.get('session'))  # before the subcommand: any call
+    if action == 'bootstrap' and result.get('goal'):
+        call = base + ' bootstrap --lane unattended --goal ' + result['goal'] + ' --name <NAME> --input-file <draft.md>'
+    elif action == 'bootstrap':
         call = base + ' bootstrap --input-file <draft.json>'
     elif action == 'plan' and result.get('phase'):
         call = base + ' plan --phase ' + str(result['phase'])
+    elif action == 'fresh-gate':
+        call = base + ' gate run --fresh --phase all --name fresh -- <command running: ' + ', '.join(
+            result.get('targets') or ['each missing phase\'s proof']) + '>'
+    elif action == 'commit-run':
+        call = base + ' commit-run'
     else:
         call = base + ' next'
     note = ('Run next_command. Edits, plain git commits and ticked boxes outside the plan, checkpoint, verify '
@@ -2485,7 +2960,7 @@ def guide(repo, command, result):
 
 def record_metric(args, started, code, result):
     """Best-effort NDJSON line for this helper call; never raises and never writes the working tree."""
-    if args.command == 'metrics' or args.dry:
+    if args.command in ('metrics', 'status') or args.dry:  # status is polled by boards: it reads, never appends
         return
     try:
         import orkest_prep
@@ -2578,6 +3053,11 @@ def attach_gates(repo, command, result):
             if gate.get('state') == 'running' and gate.get('phase') == result.get('phase'):
                 return dict(result, action='wait-gate', gate=gate['id'], next_command=gate['next_command'],
                             reason='A gate for this phase is running; wait for its verdict instead of starting another run')
+    if command == 'next' and result.get('action') == 'fresh-gate':
+        for gate in live:
+            if gate.get('state') in ('running', 'queued') and gate.get('fresh'):
+                return dict(result, action='wait-gate', gate=gate['id'], next_command=gate['next_command'],
+                            reason='A fresh gate is running; wait for its verdict instead of starting another run')
     return result
 
 
@@ -2691,12 +3171,13 @@ def main(argv=None):
             stream.reconfigure(encoding='utf-8')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['inspect', 'start', 'release', 'bootstrap', 'plan', 'verify', 'checkpoint', 'next',
-                                          'qa-pass', 'logbook', 'commit-phase', 'audit', 'promote', 'doctor', 'budget', 'simple', 'recover-lock',
+                                          'qa-pass', 'logbook', 'commit-phase', 'commit-run', 'audit', 'promote', 'doctor', 'budget', 'simple', 'recover-lock',
                                           'gate', 'preflight', 'dirty-report', 'report', 'tiers', 'pinscan', 'metrics', 'adopt', 'project',
-                                          'family', 'roadmap', 'requests'])
+                                          'family', 'roadmap', 'requests', 'status'])
     parser.add_argument('query', nargs='*')
     parser.add_argument('--repo', default='.')
     parser.add_argument('--summary', action='store_true', help='short inspect/start output (default is the full document)')
+    parser.add_argument('--json', action='store_true', help='status: print only the progress object (as in progress.json)')
     parser.add_argument('--dry', action='store_true')
     parser.add_argument('--no-commit', action='store_true')
     parser.add_argument('--no-promote', action='store_true')
@@ -2704,6 +3185,7 @@ def main(argv=None):
                         'qa-pass', 'logbook', 'commit-phase', 'audit', 'promote'])
     parser.add_argument('--lane', choices=['interactive', 'unattended'], default='interactive')
     parser.add_argument('--own-branch')
+    parser.add_argument('--goal', help='start/bootstrap, unattended lane: the committed goal file the tracker comes from')
     parser.add_argument('--session')
     parser.add_argument('--name')
     parser.add_argument('--tenant', help='project create: Orkest tenant id')
@@ -2753,6 +3235,8 @@ def main(argv=None):
     parser.add_argument('--proof-only', action='store_true',
                         help='checkpoint: a box proven on the committed source; commits the tracker tick only')
     parser.add_argument('--replace', action='store_true', help='gate run: cancel a live run of the same name')
+    parser.add_argument('--fresh', action='store_true', help='gate run: run the command in a temporary clone of HEAD '
+                        'outside the checkout (git clone, never a worktree), then remove it')
     parser.add_argument('--no-queue', action='store_true', help='gate run: start at once instead of waiting for a machine-wide gate slot')
     parser.add_argument('--deadline-s', type=int, default=None)
     parser.add_argument('--idle-s', type=int, default=None)
@@ -2809,6 +3293,10 @@ def main(argv=None):
         parser.error('--restore is a doctor git option')
     if args.restore and args.fix:
         parser.error('--restore and --fix are separate runs: restore first, then --fix when it is wanted')
+    if args.fresh and not (args.command == 'gate' and args.query[:1] == ['run']):
+        parser.error('--fresh is a gate run option')
+    if args.json and args.command != 'status':
+        parser.error('--json is a status option')
     if args.summary and args.command not in ('inspect', 'start', 'doctor'):
         parser.error('--summary applies to inspect, start and doctor')
     if (args.skip_link or args.accept_link) and (args.command != 'doctor' or git_scope):
@@ -2877,6 +3365,8 @@ def main(argv=None):
         elif args.command == 'metrics':
             import orkest_prep
             result = dict(action='metrics', **orkest_prep.summarize_metrics(metadata(migration.repository(args.repo)), args.harness))
+        elif args.command == 'status':
+            result = status_command(args.repo, ' '.join(args.query), vars(args))
         elif args.command == 'dirty-report':
             result = dirty_command(args.repo)
         elif args.command == 'report':
@@ -2894,13 +3384,15 @@ def main(argv=None):
         elif args.command == 'logbook' and args.query and args.query[0] == 'rotate':
             import orkest_logbook
             result = orkest_logbook.rotate_command(args.repo, vars(args), sys.modules[__name__])
-        elif args.command in ('plan', 'verify', 'checkpoint', 'next', 'qa-pass', 'logbook', 'commit-phase', 'audit', 'promote'):
+        elif args.command in ('plan', 'verify', 'checkpoint', 'next', 'qa-pass', 'logbook', 'commit-phase', 'commit-run', 'audit',
+                              'promote'):
             result = run_step(args.repo, vars(args))
         else:
             operation = start if args.command == 'start' else inspect
             result = operation(args.repo, ' '.join(args.query), vars(args))
         if not (args.command == 'logbook' and args.query):
             publish_after(args.repo, args.command, vars(args), result)
+        write_progress(args.repo, vars(args), result)
         result = guide(args.repo, args.command, result)
         result = attach_gates(args.repo, args.command, result)
         if args.summary and args.command in ('inspect', 'start'):
@@ -2926,8 +3418,8 @@ def main(argv=None):
         return 2
 
 
-PUBLISH_COMMANDS = ('start', 'bootstrap', 'plan', 'next', 'checkpoint', 'qa-pass', 'logbook', 'commit-phase', 'audit',
-                    'promote', 'release', 'adopt')
+PUBLISH_COMMANDS = ('start', 'bootstrap', 'plan', 'next', 'checkpoint', 'qa-pass', 'logbook', 'commit-phase', 'commit-run',
+                    'audit', 'promote', 'release', 'adopt')
 
 
 def board_dir(repo, create=True):

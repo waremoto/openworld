@@ -212,9 +212,12 @@ receipt carries `reject_reason`. Receipts also record `started_at` and `duration
    status as a receipt. Re-run after relevant source changes.
 5. Re-read the box's criteria. Tick only proven work, with an evidence suffix on
    that same line. Never tick a human box from inference. The checkpoint helper
-   includes the tracker and exact owned files through workflow-git.py. Include
-   the box id in the subject, actual verification/exit code in the body and the
-   native session trailer. Preserve unrelated pre-staging. No blanket add, no
+   includes the tracker and exact owned files through workflow-git.py. The
+   subject is `<feat|docs>(<tracker key in lowercase>): <box id> <box title>`, the
+   title taken from the box line and cut on a word boundary to 72 characters, so
+   `git log --oneline` reads as the work; `verified checkpoint` (or `proof-only
+   verified checkpoint`), the actual verification and its counts go in the body,
+   then the trailers (v0.1-471). Preserve unrelated pre-staging. No blanket add, no
    amend, no branch switching or hidden prerequisite commits under no-commit.
 6. Repeat without stopping for a green box. If a real failure survives one fix,
    report it, retain reviewable work and release the owned lock.
@@ -249,6 +252,9 @@ capability. `logbook --phase N --input-file <JSON-draft>` accepts grounded strin
 lists named `accomplished`, `decisions`, `blockers`, and `next`. `commit-phase
 --phase N` writes CONTEXT first, tracker/TODO, the append-only entry and the QA
 report in one scoped documentation commit. Then use `next` and continue.
+In the unattended lane `commit-phase` commits only the tracker status and the QA
+report; the logbook entry and the CONTEXT/TODO line wait for `commit-run` at the end
+of the run (see "Runners").
 
 Execute the declared verification of every touched project, tests included.
 Require actual behavioral execution where declared; all-skipped is not green, and a
@@ -268,6 +274,53 @@ Derive decisions from verified choices, never invent operator rationale. The
 person's run already authorizes its bookkeeping; no second apply prompt. Never
 rewrite prior entries. Update CONTEXT first, then tracker status/TODO/index with
 the QA verdict, and commit phase bookkeeping. Continue the next runnable phase.
+
+## Runners
+
+A runner (Orkest's launcher, a Paperclip task, a scheduler) drives `/ork` without a
+person watching. From v0.1-471 the helper gives it:
+
+- **Its own branch without a commit.** `ORKEST_RUN_BRANCH=<branch>` in the session's
+  environment, equal to the checked-out branch, makes that branch a run branch for
+  the session. `.orkest/branches.json` stays the rule for everything else and is
+  never written for it. Unattended runs take it in place of `--own-branch`.
+- **Progress.** `orkest.py status [<id>] --json` prints `tracker`, `phase`, `boxes`
+  (`ticked`, `total`), `step` (what `next` would answer), `last_receipt`, `branch` and
+  `head`; it takes no lock and writes nothing. After each committed checkpoint,
+  phase bookkeeping and `commit-run`, the helper writes the same object to
+  `<git-dir>/orkest/progress.json` for the runner to post.
+- **A fresh-clone gate.** `gate run --fresh [--phase all] --name <slug> -- <command>`
+  clones HEAD with `git clone` (never `git worktree`) into a new folder under the
+  system temp directory, outside the checkout, runs the command there from scratch
+  (it installs what it needs; submodules are not initialised for it), records an
+  ordinary verdict marked `fresh`, `fresh_head`, `fresh_removed`, and removes the
+  folder. A clone that cannot be made is a `spawn-error` verdict. The folder is named
+  in the gate's `run.json` first, so a cancelled gate or a lost supervisor removes it.
+- **One bookkeeping commit per run.** In the unattended lane, once every phase is
+  bookkept, `next` answers `fresh-gate` (the run keeps its lock) until every phase's
+  boundary proof ran in a passing, qualifying fresh gate on HEAD; phases proven by
+  different commands may take one gate each, and `missing` names each uncovered
+  phase with its `targets` (or whole command). Then `commit-run`, which writes one
+  logbook entry for every phase (naming the fresh gates) and one CONTEXT and TODO line
+  in one commit; then `next` stops with `fresh_gate` and `fresh_gates` named. Per-phase
+  QA stays a gate and its report still commits. Interactive runs are unchanged: their
+  logbook and CONTEXT move per phase, and they never need a fresh gate. A person who
+  finishes a tracker an unattended run started gets `commit-run` (no fresh gate) for
+  the deferred phases before the final audit; promotion refuses until it is written,
+  and a restarted run never writes it twice.
+
+- **A tracker from a person's goal** (v0.1-472). An unattended run with no tracker
+  may bootstrap one only from a committed goal file (Rule 24): a regular file,
+  tracked and unchanged at HEAD, committed before the run on the integration branch
+  (a runner that writes the goal names its launch commit in `ORKEST_RUN_BASE`) and
+  not by the run, with a "Done when" heading and a numbered or bulleted list under it. `next` in the unattended lane with no run names
+  a qualifying root `GOAL*.md` and the command to start from it:
+  `orkest.py start <description> --lane unattended --goal GOAL.md --own-branch <branch>`,
+  then `orkest.py bootstrap --lane unattended --goal GOAL.md --name <NAME> --input-file <draft.md>`
+  with a grounded draft. The tracker gets `## Acceptance (goal)` (the goal path, its
+  blob and the done-when lines, quoted verbatim). The run never edits the goal:
+  verify, checkpoint and promote refuse once its blob changes. Without a qualifying
+  goal the old refusals stand.
 
 ## Final audit and promotion
 

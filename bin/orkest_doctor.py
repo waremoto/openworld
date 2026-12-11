@@ -781,7 +781,18 @@ def summarize(report, top=5):
     return keep
 
 
-TICKET_SUBJECT = re.compile(r'^(feat|fix|polish|refactor|docs|test)\(orkest\): ')
+# A harness subject: `orkest` scope, or (since v0.1-471) the tracker's key or file stem; ticket_facts checks which.
+TICKET_SUBJECT = re.compile(r'^(?:feat|fix|polish|refactor|docs|test)\(([a-z0-9][a-z0-9_.-]*)\): ', re.IGNORECASE)
+
+
+def tracker_scopes(tracker):
+    """The subject scopes the harness writes for one tracker."""
+    try:
+        from orkest_core import tracker_stem
+        stem = tracker_stem(tracker['path']) or ''
+    except ImportError:
+        stem = ''
+    return {'orkest', (tracker.get('id') or '').lower(), stem.lower()} - {''}
 
 
 DOC_LIMITS = dict(logbook_lines=5000, logbook_bytes=1000000, context_lines=300, todo_lines=500,
@@ -938,15 +949,17 @@ def ticket_facts(repo, trackers, findings):
     if not names:
         return
     raw = git_read(repo, 'log', '--no-renames', '--format=%x1e%B%x1f', '--name-only',
-                   '-E', r'--grep=^(feat|fix|polish|refactor|docs|test)\(orkest\): ')
+                   '-E', r'--grep=^(feat|fix|polish|refactor|docs|test)\([A-Za-z0-9][A-Za-z0-9_.-]*\): ')
     missing = {}
     for record in filter(None, raw.split('\x1e')):
         message, _, files = record.partition('\x1f')
-        if not TICKET_SUBJECT.match(message) or re.search(r'(?mi)^Orkest-Ticket:', message):
+        subject = TICKET_SUBJECT.match(message)
+        if not subject or re.search(r'(?mi)^Orkest-Ticket:', message):
             continue
         for name in {Path(line.strip()).name for line in files.splitlines() if line.strip()}:
             for tracker in names.get(name, []):
-                missing[tracker['path']] = missing.get(tracker['path'], 0) + 1
+                if subject.group(1).lower() in tracker_scopes(tracker):
+                    missing[tracker['path']] = missing.get(tracker['path'], 0) + 1
     for path, count in sorted(missing.items()):
         findings.append(finding('ticket-trailer-missing', path, str(count) + ' harness commit(s) lack an '
                                 'Orkest-Ticket trailer; expected for history made before the trailer', 'info'))
