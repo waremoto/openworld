@@ -97,7 +97,7 @@ _(none yet)_
 >   skip_budget: 0
 
 - [x] OW-1.2.1 — `packages/proto`: zod schemas for client/server messages, including the public clue, bot hint, `isBot` on players and the `bots.aiTag` flag. (GOAL 5, 9) — evidence: npx --prefix game vitest run --root game --no-color: 7/7 passed, skipped=0, output sha256=c75b64da3ff5d4e6a2db9374e40bac8ed0415d740674bcc0c8b0a65cefdca97b
-- [ ] OW-1.2.2 — `apps/ingest`: Panoramax STAC fetcher, country lookup, image download and metadata-free re-encode with sharp, clue record with licence and attribution; tested against mocked HTTP. (GOAL 4)
+- [x] OW-1.2.2 — `apps/ingest`: Panoramax STAC fetcher, country lookup, image download and metadata-free re-encode with sharp, clue record with licence and attribution; tested against mocked HTTP. (GOAL 4) — evidence: npx --prefix game vitest run --root game --no-color: 10/10 passed, skipped=0, output sha256=03adb0abe31d3dd06de4e126dbd595e9365306a23abe89d36bc38c23b78dc931
 - [ ] OW-1.2.3 — Committed fixture pool of at least 50 clues from at least 15 countries with attribution, fetched live once; a test validates the pool shape, counts and licences. (GOAL 4)
 
 ### Phase 3 — Server and leak test

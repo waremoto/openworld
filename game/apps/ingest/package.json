@@ -6,5 +6,12 @@
   "main": "src/index.ts",
   "exports": {
     ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "sharp": "^0.35.6",
+    "@openworld/core": "*"
+  },
+  "scripts": {
+    "ingest": "tsx src/cli.ts"
   }
 }
