@@ -1,13 +1,16 @@
 # OPENWORLD
 
 A free, fast, WorldGuessr-style browser geography party game with minigames built on live world data. A fork of God's
-Eye View (GEV, MIT) used as a parts library: **the game lives in `game/`; never edit GEV's source outside it.**
+Eye View (GEV, MIT) used as a dependency: **the game lives in `game/`, imports GEV only through
+`game/packages/gev-kit`, and never edits GEV's source outside `game/`.** Every GEV feature has a minigame, a job or a
+stated reason to be left out ([plan v2](docs/research/openworld-plan-v2-2026-12-12.md) §7).
 
 Hard rules:
 - Answers never reach the client before the reveal: no coordinates, image ids, source URLs or metadata in a public clue.
 - `game/packages/core` stays pure TypeScript (no Node, DOM or network APIs): it must run in Nakama's JS runtime.
 - No non-commercial GEV dataset ships in `game/`; every clue keeps its licence and attribution.
-- No CCTV, licence-plate or identifiable-people content.
+- Public cameras only under the rules of plan v2 §8: open-licensed road and landscape stills, never committed to the
+  repository. No ALPR, licence-plate or identifiable-people content.
 
 Read [docs/CONTEXT.md](docs/CONTEXT.md) first for current state, locked decisions
 and active work, then [docs/DOCS-PROTOCOL.md](docs/DOCS-PROTOCOL.md). Project rules

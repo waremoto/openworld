@@ -1,66 +1,68 @@
-# Ticket text: OPENWORLD Goal 2, the planet
+# Ticket text: OPENWORLD Goal 2a, the planet
 
-> Proposal, 2026-12-12. Everything below the line becomes the ticket's description, word for word, in all three Track 4
-> lanes once the operator accepts it and [plan v2](openworld-plan-v2-2026-12-12.md).
+> Accepted 2026-12-12 with [plan v2](openworld-plan-v2-2026-12-12.md). Everything below the line becomes the ticket's
+> description, word for word, in all three Track 4 lanes. Do not start a lane before the steps under "Before Goal 2a
+> starts" in plan §9 are done on `main`. Goals 2b and 2c are drafted in
+> [goal-2-next-tickets-2026-12-12.md](goal-2-next-tickets-2026-12-12.md).
 
 ---
 
 OPENWORLD is a free, fast geography party game played on a live planet. Goal 1 is merged in `game/`: a pure-TypeScript
 minigame core, the zod protocol, a Panoramax clue pool, a stand-in server, single-player Classic in Vue 3 and bots.
-Goal 2 replaces the flat map with a globe built on this repository's own God's Eye View (GEV) packages, and adds the
-first three games that only a live planet can offer. Read `docs/research/openworld-plan-v2-2026-12-12.md` first. The
-game stays single-player in this goal.
+Goal 2a replaces the flat map with a globe built on this repository's own God's Eye View (GEV) packages, widens the
+minigame contract so later games fit, and adds the first game only a planet can offer. Read
+`docs/research/openworld-plan-v2-2026-12-12.md` first, above all §3 and §4. The mockups in `docs/reference/design/` show
+the mood, not a specification. The game stays single-player in this goal.
 
 ## What to build
 
-1. **`game/packages/gev-kit`:** the only place in `game/` that imports `gods-eye-view`, linked from the repository root
+1. **Setup:** `npm run setup` in `game/` runs `npm ci --omit=dev` at the repository root and then `npm ci` in `game/`.
+   Installing only `game/` is not enough: npm links the root without installing its packages.
+2. **`game/packages/gev-kit`:** the only place in `game/` that imports `gods-eye-view`, linked from the repository root
    and limited to GEV's published exports. GEV's source outside `game/` is not edited.
-2. **Globe:** a Cesium globe through GEV's viewer and renderer, loaded only when needed, with NASA Blue Marble by day
-   and Black Marble by night, self-hosted at low zoom. No API key, no Cesium ion, no Google tiles.
-3. **One guess surface, two versions:** the Cesium globe, and the existing MapLibre map in its globe projection as a
-   light mode. The light mode is picked when WebGL 2 is missing or the device is weak, and in settings. Both send the
-   same guess message.
-4. **Home in orbit:** the home screen is the turning planet with the day and night line and real satellites moving along
-   their orbits, and Play over it.
-5. **Descent reveal:** after the guess, the camera flies from the player's pin to the answer, draws the arc, and shows
-   the distance, the score and the source's credit. It can be skipped and respects reduced motion.
-6. **Camera ingest:** uses GEV's camera loaders for Finland, Iceland, Norway, New South Wales, British Columbia and
-   Calgary only, through a written allowlist with each licence. It stores stills at most 800 px wide under opaque names
-   with metadata removed. Each camera has a crop or mask that removes burned-in names, logos and times; a camera
-   without one is not used. Frames with a large person in view are dropped, and plates and faces are blurred. Stills
-   expire after 24 hours. A fixture pool of at least 60 reviewed stills is committed so tests run offline.
-7. **Live Cam:** a camera still and its UTC capture time; the player pins the place, or picks the country in fast mode.
-8. **Orbit Drop:** a satellite's recent ground track is drawn and stops; the player pins where the satellite is a stated
-   number of minutes later. The track comes from frozen element sets, at a randomly shifted time.
-9. **Zoom Out:** a satellite image starts very close and zooms out over 20 seconds; guessing early scores
-   more. Images come from Sentinel-2 or NASA GIBS, cut at ingest, with at least 20 in the fixture pool.
-10. **Bots** can play all three new games, with an error model for each.
-11. **Look:** the dark satellite HUD of plan v1 §7 with its colours as shared tokens, a one-second intro card before each
-    game, and night vision and CRT as two filters on camera stills, taken from GEV's effects.
+3. **A wider contract** in `packages/core` and `packages/proto`: clues are a tagged union with at least `image` and
+   `track`; answers are a tagged union of place, country, choice and side; a match is a playlist in which every round
+   names its own minigame. Classic and Country Rush move to it with unchanged scoring. `packages/core` stays pure.
+4. **Globe:** a Cesium globe through GEV's viewer and renderer, loaded only when needed, with NASA Blue Marble by day and
+   Black Marble by night, self-hosted at low zoom. No API key, no Cesium ion, no Google tiles.
+5. **One guess surface, two versions:** the Cesium globe, and the existing MapLibre map in its globe projection as a
+   light mode, picked for weak devices and in settings. Both send the same guess message. A device that can run neither
+   sees a plain message, not a blank screen.
+6. **Home in orbit:** the turning planet with the day and night line and satellites moving along real orbits, and Play
+   over it. Their element sets come from the game's own server.
+7. **Classic on the globe:** the photo, with the globe to pin on, playable from start to finish.
+8. **Descent reveal:** the camera flies from the player's pin to the answer, draws the arc, and shows the distance, the
+   score and the source's credit. It can be skipped, and with reduced motion it cuts straight to the answer.
+9. **Orbit Drop:** a satellite's recent ground track is drawn and stops; the player pins where it is a stated number of
+   minutes later. The track comes from frozen element sets at a randomly shifted time. Before the reveal, the match
+   messages never carry the satellite's name, catalogue number, element set or true time.
+10. **Bots** play Orbit Drop with their own error model: the miss is mostly along the track and shrinks with rating.
+11. **Look:** the palette in `docs/reference/design/README.md` as shared tokens, a one-second intro card before each
+    game, and dark text on the orange button so it passes AA contrast.
 
 ## Done when all of these hold
 
-1. `npm ci` then `npm test` inside `game/` passes on a clean clone with Node 24, and Goal 1's tests still pass.
-2. A test fails if any file outside `gev-kit` imports GEV, if `gev-kit` reaches past GEV's published exports, or if
-   GEV's source outside `game/` differs from the starting commit.
-3. Playwright, headless, installing the browser and what it needs itself, plays a full match of each new game on the
-   Cesium globe. It checks from a screenshot that the globe shows land and sea, and that the descent ends within 50 km
-   of the answer.
-4. The same match of Live Cam passes in light mode, and Cesium's code is not downloaded in light mode.
-5. The leak test covers the three new games: before the reveal, no message, file name, image metadata or network
-   request holds the answer, the camera's id or its source address, and the browser calls no outside live feed.
-6. A test reads every committed camera still with text recognition and fails on any place name, road name or agency
-   name. A contact sheet of all stills is committed for a person to check.
-7. Ingest tests show that a source off the allowlist is refused, an expired still is deleted, a frame with a large
-   person is dropped, and one source being down does not stop the others.
-8. 2,000 simulated matches of each new game finish without error, and stronger bots score higher on average.
-9. The home screen holds at least 50 FPS on the operator's machine. The result of that measurement is written in the
-   README.
-10. `game/README.md` stays under one page and says how to play each game, refresh the pool and switch to light mode.
-    Every source is credited in the game, and no non-commercial GEV dataset is copied into `game/`.
+1. `npm run setup` then `npm test` inside `game/` passes on a clean clone with Node 24. Goal 1's tests still pass; one may
+   change only where this ticket changes what it describes (setup, contract, data files), and the commit says why.
+2. A test fails if any file outside `gev-kit` imports GEV, if `gev-kit` reaches past GEV's published exports, or if GEV's
+   own files outside `game/` differ from the recorded upstream commit.
+3. Playwright, headless, installing the browser and what it needs itself, plays a full match of Classic and of Orbit Drop
+   on the Cesium globe. It checks from a screenshot that the globe shows land and sea, and that the descent ends within
+   50 km of the answer.
+4. The same Classic match passes in light mode, and a network check shows that Cesium's code is not downloaded there.
+5. One test match mixes Classic, Country Rush and Orbit Drop rounds and finishes with correct scores.
+6. The leak test covers Orbit Drop: before the reveal, no match message, file name or network request holds the answer or
+   what item 9 withholds, and the browser calls no address except the game's own server.
+7. 2,000 simulated matches of Orbit Drop finish without error, and stronger bots score higher on average.
+8. Text and buttons pass AA contrast in an automated check of the home, round and reveal screens.
+9. `game/README.md` stays under one page and says how to set up, play each game and switch to light mode. Every source is
+   credited in the game, and no non-commercial GEV dataset is copied into `game/`.
 
-## Out of scope for Goal 2
+Frame rate is not a lane check, because lanes may share a machine. The operator measures the chosen result: at least
+50 FPS on the home screen. The operator also plays it and answers "would you play again now?".
 
-Multiplayer, rooms, Elo and the daily challenge (Goal 3); radio, flights and the other live games (Goals 4 and 5);
-NetcodeGG; accounts; live video; London and Hong Kong cameras, whose terms need a closer read; deployment. No pushes;
-commit to your own branch.
+## Out of scope for Goal 2a
+
+The Gauntlet and Zoom Out (2b); cameras (2c); multiplayer, rooms, Elo, the bot roster and the daily challenge (Goal 3);
+radio, flights and the other live games (Goals 4 and 5); NetcodeGG; accounts; deployment. No pushes; commit to your own
+branch.
