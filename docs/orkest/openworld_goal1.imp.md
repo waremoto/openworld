@@ -1,6 +1,9 @@
 ---
 id: OW-1
-
+closed: override
+closed-by: julio
+closed-at: 2026-12-12T14:42:19+00:00
+closed-reason: Duplicate of MM-215 from before ticket binding (H-9); Goal 1 code merged into OPENWORLD main.
 ---
 # OW-1: OPENWORLD_GOAL1
 
@@ -280,3 +283,9 @@ No mechanical QA findings.
 ### Phase 3 QA — 2026-12-11
 
 No mechanical QA findings.
+
+## Closed by override
+
+Closed 2026-12-12 by julio: Duplicate of MM-215 from before ticket binding (H-9); Goal 1 code merged into OPENWORLD main.. Not evidence (D-87): the unchecked boxes are waived, not done; promotion still needs every box.
+
+- (no unchecked box)
