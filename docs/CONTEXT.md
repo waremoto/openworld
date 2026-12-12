@@ -5,7 +5,7 @@
 
 OPENWORLD is a free, fast, WorldGuessr-style browser geography party game, extended with minigames built on live
 world data. This repository is a fork of [God's Eye View](https://github.com/bilawalsidhu/gods-eye-view) (MIT), used
-as a parts library; the game lives in `game/`. Plan: [research/openworld-plan-v2-2026-12-12.md](research/openworld-plan-v2-2026-12-12.md)
+as a dependency; the game lives in `game/`. Plan: [research/openworld-plan-v2-2026-12-12.md](research/openworld-plan-v2-2026-12-12.md)
 (accepted 2026-12-12; [v1](research/openworld-plan-2026-12-10.md) for the original design).
 
 ---
