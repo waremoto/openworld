@@ -1,0 +1,29 @@
+{
+  "base": "864b99cebd33a8fd127b24c906f6d29fc23abf50",
+  "ourEdits": [".gitignore"],
+  "planned": [
+    "./application/viewer",
+    "./render/contract",
+    "./render/stub",
+    "./render/cesium/unbound",
+    "./layers/satellites",
+    "./server/providers/space",
+    "./layers/recent-imagery/source",
+    "./server/providers/cctv",
+    "./sources/adsb-lol",
+    "./server/providers/firms",
+    "./layers/earthquakes",
+    "./server/providers/radio",
+    "./ui/effects",
+    "./scenes",
+    "./director"
+  ],
+  "licence": [
+    "LICENSE",
+    "DATA_SOURCES.md",
+    "THIRD_PARTY_NOTICES.md",
+    "src/data/local_data/",
+    "public/"
+  ],
+  "quiet": ["src/i18n/locales/"]
+}

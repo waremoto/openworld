@@ -8,19 +8,20 @@ import { describe, expect, it } from 'vitest';
 const gameRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = join(gameRoot, '..');
 
-/** The commit this work branched from: GEV's own source outside game/ must be identical to it. */
+/** The upstream commit last merged, and the few GEV files we may edit. `npm run upstream -- --record` writes the commit. */
+const upstream = JSON.parse(readFileSync(join(gameRoot, 'upstream.json'), 'utf8')) as { base: string; ourEdits: string[] };
+/** The commit Goal 1 branched from: its GOAL.md must not change. */
 const BASE = '21e07f203';
 
 const git = (...args: string[]): string => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-function hasBase(): boolean {
+function has(commit: string): boolean {
   try {
-    git('cat-file', '-e', `${BASE}^{commit}`);
+    git('cat-file', '-e', `${commit}^{commit}`);
     return true;
   } catch {
     return false;
   }
 }
-const canDiff = hasBase();
 
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
@@ -33,13 +34,12 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 describe('GEV source outside game/ is unchanged', () => {
-  it.skipIf(!canDiff)('every path changed since the base commit is under game/ or docs/', () => {
-    const changed = git('diff', '--name-only', BASE, 'HEAD').split('\n').filter(Boolean);
-    const outside = changed.filter((f) => !f.startsWith('game/') && !f.startsWith('docs/'));
-    expect(outside, 'paths changed outside game/ and docs/').toEqual([]);
+  it.skipIf(!has(upstream.base))('no file of the merged upstream commit is changed or deleted', () => {
+    const changed = git('diff', '--name-only', '--no-renames', '--diff-filter=MDT', upstream.base, 'HEAD').split('\n').filter(Boolean);
+    expect(changed.filter((f) => !upstream.ourEdits.includes(f)), 'GEV files changed outside game/').toEqual([]);
   });
 
-  it.skipIf(!canDiff)('GOAL.md is byte-identical to the base commit', () => {
+  it.skipIf(!has(BASE))('GOAL.md is byte-identical to the base commit', () => {
     expect(git('diff', '--name-only', BASE, 'HEAD', '--', 'GOAL.md').trim()).toBe('');
   });
 });
