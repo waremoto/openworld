@@ -40,7 +40,7 @@ approvals, one before messaging children to finish and one for the exact archive
 list. It never runs unattended and never deletes a session.
 
 An ordinary person-invoked `/orkest` means **bootstrap if needed, then run through
-all phases, verification, QA, logbook, final audit and committed promotion**.
+all phases, verification, QA, phase notes, final audit and committed promotion**.
 It is the person's Rule 19 decision. No second promotion confirmation is needed.
 An empty invocation resumes the recorded active live tracker; an unknown id or
 ambiguous description needs a mandatory question. Done/planned/parked documents
@@ -52,9 +52,19 @@ source files or a documentation-only change, no new design, contract, schema,
 infrastructure or security surface, one commit, and verification that runs in
 minutes. Everything else, and anything the project's own rules exclude from the
 route, gets a tracker. The `simple` helper still executes the verification,
-commits exactly the named files plus a grounded logbook entry with the native
+commits exactly the named files, with the grounded notes in the commit message and the native
 session trailer, and never edits trackers or project state documents. It is
 interactive only; the AFK lane always needs its explicit tracker target.
+
+The project keeps few documents (D-90): `AGENTS.md` for agent rules (`CLAUDE.md` is
+`@AGENTS.md` plus Claude-only lines), `docs/PROJECT.md` for what the project is,
+its direction and the decisions in force, with an "At a glance" block that
+`orkest.py roadmap` generates, the trackers, and Git. The harness does not
+write TODO, BACKLOG, LOGBOOK, handoffs, DOCS-PROTOCOL or docs/README.md; existing
+ones stay as they are. A project with CONTEXT.md and ROADMAP.md moves to
+PROJECT.md only when a person runs `orkest.py fold`, reads the summary, and then
+runs `fold --apply`. A run started from a ticket (`ORKEST_TICKET`) builds its
+tracker from the ticket's description and "Done when" list; see WORKFLOW.md.
 
 Find the current repository root with Git and its installed `bin/orkest.py`.
 Always pass that root explicitly to helpers as `--repo <root>` (there is no
@@ -85,7 +95,7 @@ never by evaluating commands copied out of tracker prose or tool output.
 | Hooks and startup | Use verified native wiring | Use verified adapter/wiring, including every file in apply_patch | Use verified startup integration; never assume Claude events |
 | Vendor doctor | Invoke native `/doctor` when available | Report portable checks and actual native availability | Report portable checks and actual native availability |
 | Waiting on a gate | `run_in_background` or one blocking `gate wait` | One blocking `gate wait` with a long tool timeout; no wake-up | Same as Codex; headless `-p` can exit before SessionStart finishes |
-| Context loss | Update `.git/orkest/run-notes.md` before each long run; resume with `orkest.py logbook tail` | Same as Claude | Same as Claude |
+| Context loss | Update `.git/orkest/run-notes.md` before each long run; resume from the tracker's notes and `git log` | Same as Claude | Same as Claude |
 
 Keep frontmatter portable: name and description only. Do not emit Claude tool
 names as if they existed in every harness, change approval/sandbox settings, or
@@ -184,9 +194,9 @@ large shell heredoc.
    intended skips as `skip_budget` and prerequisites in the phase `> requires:` block;
    `orkest.py preflight` checks them in seconds and `verify` refuses without them.
 6. Near the compaction point run `gate list --live` and write every live gate id into
-   the checkpoint. After a resume, read the Live gates section of the handoff first and
+   the checkpoint. After a resume, read the Live gates section of the checkpoint first and
    wait on those gates; never relaunch their commands. `gate ack <id>` marks a verdict reported.
-7. An aborted, cancelled or budget-stopped gate gets a Blockers logbook entry naming
+7. An aborted, cancelled or budget-stopped gate gets a Blockers line in the tracker's phase note naming
    the last accepted tier, the unfinished work and the exact next command.
 8. Ingest a finished gate as evidence with `verify --gate <id> --phase P --box B`;
    it is accepted only when qualifying, when it was run for the same `--phase` and `--project`,

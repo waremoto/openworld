@@ -296,6 +296,9 @@ def inspect(repo, template, options, runtime):
             preserved.append(legacy_record)
             continue
         target = runtime.migration.checked_path(repo, name)
+        if name == 'docs/PROJECT.md' and not target.exists() and any(
+                runtime.migration.checked_path(repo, old).exists() for old in ('docs/CONTEXT.md', 'docs/ROADMAP.md')):
+            continue  # D-90: `orkest.py fold` writes this project doc from the old ones; a placeholder would block it
         if not target.exists() or digest(target.read_bytes()) in manifest.get('legacy_files', {}).get(name, []):
             desired[name] = data
         else:
@@ -589,6 +592,12 @@ def lifecycle_plan(repo, template, runtime, overwrite=False):
     for name, data in sorted(hook_plans(repo, template, facts['manifest'], runtime).items()):
         current = (repo / name).read_bytes() if (repo / name).is_file() else None
         add(name, 'change' if current is not None else 'add', digest(current), digest(data), 'hook wiring')
+    rules = agent_rules(repo, template, facts['manifest'], runtime)
+    if rules and (rules['writes'] or rules.get('skipped')):
+        # D-90: the rules merge rewrites what a person wrote in two files, so the preview says so and its hash covers it.
+        plan['agent_rules'] = dict(files=sorted(rules['writes']), **(
+            {'skipped': rules['skipped']} if rules.get('skipped') else
+            {key: rules['report'][key] for key in ('moved', 'kept_in_claude', 'notes')}))
     if plan['counts']['keep']:
         plan['blockers'].append(dict(code='local-edits', reason='%d harness file(s) have local edits; review them, '
                                      'or plan with overwrite' % plan['counts']['keep']))
@@ -600,7 +609,7 @@ def lifecycle_plan(repo, template, runtime, overwrite=False):
         plan['blockers'].append(dict(code='git-operation', reason='A %s is in progress in this checkout' % operation))
     if runtime.lock_fields(repo):
         plan['blockers'].append(dict(code='writer-active', reason='A run holds this checkout; apply after it finishes'))
-    if not plan['files'] and mode == 'update' and compare(installed, plan['to']) == 'current':
+    if not plan['files'] and not plan.get('agent_rules', {}).get('files') and mode == 'update' and compare(installed, plan['to']) == 'current':
         plan['mode'] = 'none'
     plan['applicable'] = not plan['blockers'] and plan['mode'] != 'none'
     plan['plan_hash'] = plan_hash(plan)
@@ -637,7 +646,12 @@ def settled(repo, journal, runtime):
 
 
 def nothing_to_install(repo, template, runtime, facts):
-    """True when every file to install already has the release bytes and no wiring, layout or retirement is left."""
+    """True when every file to install already has the release bytes and no wiring, layout, retirement or rules merge
+    is left. A merge that uncommitted edits hold back does not count: there is nothing to write yet."""
+    rules = agent_rules(repo, template, facts['manifest'], runtime)
+    if rules and set(rules['writes']) and not set(rules['writes']) & set(
+            runtime.git(repo, 'diff', '--name-only', 'HEAD', '-z').split('\0')):
+        return False
     return (all((repo / name).is_file() and (repo / name).read_bytes() == data for name, data in facts['desired'].items())
             and not hook_plans(repo, template, facts['manifest'], runtime) and not runtime.layout(repo)['needs_migration']
             and not any(files(repo, root + '/' + name, runtime) for root in facts['retire_roots']
@@ -654,6 +668,53 @@ def already_current(repo, template, runtime, facts):
     journal = runtime.read_json(metadata_path(repo, 'upgrade/journal.json', runtime), {})
     return ('complete' in journal.get('completed', []) and journal.get('identity') == facts['identity']
             and nothing_to_install(repo, template, runtime, facts))
+
+
+def agent_rules(repo, template, manifest, runtime):
+    """D-90: {writes: {AGENTS.md, CLAUDE.md: bytes}, report} merging CLAUDE.md into AGENTS.md, or None.
+
+    Only for an adopter (never the distribution itself) and only when the template's AGENTS.md carries the harness
+    section. Paragraphs the harness shipped before (`seed_paragraphs`) are replaced by the current section; every other
+    paragraph is kept: CLAUDE.md's move into AGENTS.md, Claude-only ones stay under `@AGENTS.md`."""
+    if Path(template).resolve() == Path(repo).resolve():
+        return None
+    import orkest_project
+    source = Path(template) / 'AGENTS.md'
+    template_agents = source.read_bytes().decode('utf-8') if source.is_file() else ''
+    if orkest_project.HARNESS_HEADING not in template_agents:
+        return None
+    texts = {}
+    for name in ('AGENTS.md', 'CLAUDE.md'):
+        path = runtime.migration.checked_path(repo, name)
+        try:
+            texts[name] = path.read_bytes().decode('utf-8') if path.is_file() else None
+        except UnicodeDecodeError:
+            return dict(writes={}, report=None, skipped=name + ' is not UTF-8, so the rules were not merged; save it as '
+                                                               'UTF-8 and run Update again')
+    if texts['AGENTS.md'] is None and texts['CLAUDE.md'] is None:
+        return None
+    for name, text in texts.items():
+        if orkest_project.open_fence(text):
+            # The harness section would land inside the fence, and every later Update would add another one.
+            return dict(writes={}, report=None, skipped=name + ' ends inside a code fence that is never closed, so the '
+                                                               'rules were not merged; close it and run Update again')
+    shipped = manifest.get('seed_paragraphs') or []
+    merged = orkest_project.merge_agent_rules(texts['AGENTS.md'], texts['CLAUDE.md'], template_agents, shipped)
+    if not merged:
+        return dict(writes={}, report=None)
+    agents, claude, report = merged
+    for _ in range(3):  # write the settled form, so the next Update finds nothing to do
+        again = orkest_project.merge_agent_rules(agents, claude, template_agents, shipped)
+        if not again:
+            break
+        agents, claude = again[0], again[1]
+    else:
+        return dict(writes={}, report=None, skipped='merging CLAUDE.md into AGENTS.md would not settle, so both were left '
+                                                    'alone; move the shared rules to AGENTS.md by hand')
+    writes = {name: text.encode('utf-8') for name, text in (('AGENTS.md', agents), ('CLAUDE.md', claude))
+              if text != texts[name]}
+    report['result'] = agents
+    return dict(writes=writes, report=report)
 
 
 def apply_stages(repo, template, options, runtime, facts, session):
@@ -737,10 +798,12 @@ def apply_stages(repo, template, options, runtime, facts, session):
         checkpoint(stage)
 
     # Replay every write-ahead operation before planning later stages.
-    for op in list(journal['operations']):
+    for index, op in enumerate(list(journal['operations'])):
         path = runtime.migration.checked_path(repo, op['path'])
         current = digest(path.read_bytes() if path.is_file() else None)
-        if current == op['after']:
+        # A later stage may have rewritten the same path (AGENTS.md is installed, then merged).
+        if current == op['after'] or any(later['path'] == op['path'] and current == later['after']
+                                         for later in journal['operations'][index + 1:]):
             continue
         if current != op['before']:
             raise ValueError('Interrupted upgrade conflicts with local content: ' + op['path'])
@@ -800,6 +863,16 @@ def apply_stages(repo, template, options, runtime, facts, session):
     for name, data in configuration.items():
         current = (repo / name).read_bytes() if (repo / name).is_file() else None
         mutate('configure', name, data, [digest(current)])
+    # D-90 (v0.1-475): AGENTS.md is the one source of agent rules; CLAUDE.md imports it. Nothing a person wrote is
+    # dropped; an uncommitted edit to either file leaves both alone until the next Update.
+    rules = agent_rules(repo, template, facts['manifest'], runtime)
+    if rules and rules.get('writes'):
+        if set(rules['writes']) & dirty:
+            rules = dict(writes={}, report=None, skipped='AGENTS.md or CLAUDE.md has uncommitted edits, so the rules '
+                                                         'were not merged; commit them and run Update again')
+        for name, data in sorted(rules['writes'].items()):
+            current = (repo / name).read_bytes() if (repo / name).is_file() else None
+            mutate('agent-rules', name, data, [digest(current)])
     # Commit only actual transaction changes; recover a crash after Git commit without a duplicate.
     paths = sorted(set(op['path'] for op in journal['operations']) | set(facts['desired']))
     # Machine-local hooks/markers may deliberately be ignored by the adopter.
@@ -865,6 +938,9 @@ def apply_stages(repo, template, options, runtime, facts, session):
         checkpoint('complete')
     result = dict(action='upgrade', status='complete', changed=bool(changed or new), roots=facts['roots'],
                   commits=journal['commits'], preserved=facts['preserved'], backups=str(journal_path.parent / 'images'))
+    if rules and (rules.get('report') or rules.get('skipped')):
+        result['agent_rules'] = dict(rules.get('report') or {}, **({'skipped': rules['skipped']}
+                                                                   if rules.get('skipped') else {}))
     if retired_custom:
         result['retired_customized'] = retired_custom
     return result

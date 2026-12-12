@@ -6,8 +6,8 @@ board/session status as evidence or import external product code/assets.
 
 ## Read and resolve
 
-Read project instructions, CONTEXT, documentation protocol and the matched live
-tracker. Sweep CAPABILITIES, reference/ and done/impl history before a negative
+Read project instructions (AGENTS.md), docs/PROJECT.md (docs/CONTEXT.md before a
+fold) and the matched live tracker. Sweep CAPABILITIES, reference/ and done/impl history before a negative
 claim or a bootstrap. Resolve exact id first, then deterministic title/filename
 matches; ties ask, unmatched descriptions bootstrap, empty args use the active
 target or ask. Do not confuse a description's words with shell code.
@@ -21,10 +21,9 @@ whole-file commits require ownership of every included hunk. Use source/docs to
 resolve prerequisites rather than asking the person to enumerate discoverable
 paths or commands.
 
-The shared docs (`docs/CONTEXT.md`, `docs/TODO.md`, `docs/README.md`,
-`docs/CAPABILITIES.md`, the logbook) are written by every tracker, so another
-session's open edit to one is routine: bootstrap, phase bookkeeping, the final
-audit and promotion commit it as it is, in a commit of its own
+The shared docs (`docs/PROJECT.md`, `docs/ROADMAP.md`, `docs/CAPABILITIES.md`)
+are written by every tracker, so another session's open edit to one is routine:
+the final audit and promotion commit it as it is, in a commit of its own
 (`docs(orkest): commit existing edits to <paths> before <step>`), and continue.
 Only a `--no-commit` run still stops there. Any other dirty file a step writes,
 such as the tracker or its counter, is an ownership question and still stops.
@@ -68,9 +67,8 @@ If so, run `simple --title <one line> --paths <exact files> --input-file <JSON
 logbook draft> --command-json <JSON argument array> [--tier docs|build|unit]
 [--type fix|polish|refactor|docs|test]`. The helper preflights the branch and
 budget, executes the command without a shell, records a receipt and commits
-only the named files plus the four-section logbook entry (the legacy
-docs/LOGBOOK.md while layout migration is pending). A failed verification
-commits nothing. Tracker, CONTEXT, logbook and docs/orkest paths are refused,
+only the named files, with the draft's four lists in the commit message (D-90: Git is
+the record). A failed verification commits nothing. Tracker and docs/orkest paths are refused,
 as are more than two source files or test edits without behavioral
 verification. Never split one real feature into several simple commits to
 avoid a tracker; when in doubt, bootstrap.
@@ -82,8 +80,8 @@ work already live cannot be re-earned red then green. For that work only, a
 person runs `adopt <tracker> --box ID|--phase N|--all --evidence <ancestor sha
 or tracked receipt/audit path> --accepted-by <handle> [--reason ...]`. It
 appends `— adopted DATE by HANDLE: shipped before the helper; evidence REF` to
-each ticked, unevidenced box, adds one logbook entry listing them and commits
-the tracker and logbook. A box that shipped but was never ticked needs a fresh
+each ticked, unevidenced box, adds one note listing them and commits
+the tracker. A box that shipped but was never ticked needs a fresh
 green first: `verify --phase N --box ID --expect green` inside the run, then
 `adopt ... --green <receipt id>`; adopt ticks it only when that receipt is an
 accepted green for that exact box on the current source (no red is demanded,
@@ -121,8 +119,13 @@ Pass the grounded draft to the bootstrap helper. The local allocator assigns
 `KEY-N` when `docs/orkest/.key` declares a key, else `ORK-N` without leading zeroes. Linked worktrees reserve new bootstrap numbers in their common Git directory. Frontmatter id/H1 agree and the filename is the lowercase
 `<topic>.imp.md` (H1 keeps DESCRIPTION_NAME). A description that already exists
 as `.imp.md`, `-ORK.md` or `-IMPL.md`, in any lifecycle folder, is a collision.
-Persist the counter with the tracker under the writer lock. Update CONTEXT first,
-then TODO/index, append the grounded bootstrap logbook and commit the exact files.
+Persist the counter with the tracker under the writer lock and commit exactly the
+tracker and its counter; no CONTEXT, TODO, index or logbook write (D-90).
+A run started from a ticket (`start <KEY>` with `ORKEST_TICKET`) builds the draft
+from the ticket's description instead: what to build and its "Done when" list, read
+from `/orkest/ticket.md` or the file `ORKEST_TICKET_FILE` names (outside the
+checkout). One phase, one box per item, and `## Acceptance (ticket)` with the
+description's hash; `--goal <file>` stays for scripted use.
 No-commit remains a preview. Then **continue immediately into implementation**;
 there is no bootstrap-only default in `/orkest`.
 
@@ -250,11 +253,10 @@ Use `qa-pass --phase N` to capture the complete owned phase-base diff and actual
 committed-source test receipts. Review its findings with the available audit
 capability. `logbook --phase N --input-file <JSON-draft>` accepts grounded string
 lists named `accomplished`, `decisions`, `blockers`, and `next`. `commit-phase
---phase N` writes CONTEXT first, tracker/TODO, the append-only entry and the QA
-report in one scoped documentation commit. Then use `next` and continue.
+--phase N` writes the tracker status, a phase note in the tracker built from the
+draft, and the QA report in one scoped documentation commit. Then use `next` and continue.
 In the unattended lane `commit-phase` commits only the tracker status and the QA
-report; the logbook entry and the CONTEXT/TODO line wait for `commit-run` at the end
-of the run (see "Runners").
+report; the notes wait for `commit-run` at the end of the run (see "Runners").
 
 Execute the declared verification of every touched project, tests included.
 Require actual behavioral execution where declared; all-skipped is not green, and a
@@ -265,15 +267,16 @@ test execution. Preserve skipped counts and all command results.
 
 Run QA against the complete phase-base diff, including committed, working and
 untracked owned paths. Check box evidence/commits, tests changed and run, build of
-test projects, current Updated date, valid index links and logbook coverage.
+test projects, current Updated date and valid links.
 Collect advisory findings and continue; a build/behavioral failure is a gate.
 Do not call an uncommitted preview Shipped.
 
-Append a four-section logbook entry: Accomplished / Decisions / Blockers / Next.
+The phase note has four lists: Accomplished / Decisions / Blockers / Next.
 Derive decisions from verified choices, never invent operator rationale. The
 person's run already authorizes its bookkeeping; no second apply prompt. Never
-rewrite prior entries. Update CONTEXT first, then tracker status/TODO/index with
-the QA verdict, and commit phase bookkeeping. Continue the next runnable phase.
+rewrite prior notes. Update the tracker status with the QA verdict and commit
+phase bookkeeping. A decision that governs the project goes into PROJECT.md's
+"Decisions in force" by a person's choice, not by bookkeeping. Continue the next runnable phase.
 
 ## Tiers, visible checks, parallel phases and closing
 
@@ -283,7 +286,7 @@ the earlier behaviour, so an Update changes no live run.
 - **Tier.** Bootstrap records `tier:` in the tracker's front matter: the draft's
   `lean` or `full`, else `lean` under 25 boxes and `full` from 25. A lean tracker
   has one plan for the whole goal (`plan --phase all --paths N:file ...`), still
-  one commit per box with its evidence, and one verify, QA pass, logbook entry
+  one commit per box with its evidence, and one verify, QA pass, phase note
   and bookkeeping commit, at its last phase; an unattended lean run then takes
   one fresh-clone gate and one `commit-run`. The last phase owns every planned
   path and is the goal boundary.
@@ -318,7 +321,7 @@ the earlier behaviour, so an Update changes no live run.
   it does it infer the integration branch and refuse to run on it.
 - **Closing (D-87).** `close --as agent` closes the tracker the agent's own run
   holds, only when sure: every box evidenced in the run, every phase bookkept,
-  the run's logbook written and a passing fresh-clone gate on HEAD. It commits
+  the run's notes written and a passing fresh-clone gate on HEAD. It commits
   the tracker alone with `closed: agent`, `closed-by`, `closed-at`,
   `closed-reason` and `closed-gate`. When not sure it writes nothing and answers
   `ask` with its reasons and the run's commits (sha and subject): post them as a
@@ -356,10 +359,10 @@ person watching. From v0.1-471 the helper gives it:
   boundary proof ran in a passing, qualifying fresh gate on HEAD; phases proven by
   different commands may take one gate each, and `missing` names each uncovered
   phase with its `targets` (or whole command). Then `commit-run`, which writes one
-  logbook entry for every phase (naming the fresh gates) and one CONTEXT and TODO line
+  note for every phase (naming the fresh gates) and the tracker's closing note
   in one commit; then `next` stops with `fresh_gate` and `fresh_gates` named. Per-phase
   QA stays a gate and its report still commits. Interactive runs are unchanged: their
-  logbook and CONTEXT move per phase, and they never need a fresh gate. A person who
+  notes move per phase, and they never need a fresh gate. A person who
   finishes a tracker an unattended run started gets `commit-run` (no fresh gate) for
   the deferred phases before the final audit; promotion refuses until it is written,
   and a restarted run never writes it twice.
@@ -409,9 +412,10 @@ proceed-anyway question. Advisory QA does not waive tests or required human gate
 
 Only the person's default run authorizes APPLY. No-commit/no-promote/stop limits,
 pending migration and every unattended run withhold promotion. Mechanically move
-the tracker to done/, rebase incoming/outgoing links, update CONTEXT/TODO/index,
-append LOGBOOK and CAPABILITIES, then make exactly one promotion commit. Verify
-the archived tracker, reference, indices and all owned changes are committed at
+the tracker to done/, rebase incoming/outgoing links, write its closing note,
+update CAPABILITIES when the project has one, then make exactly one promotion
+commit; refresh PROJECT.md's generated block in its own commit. Verify
+the archived tracker, reference and all owned changes are committed at
 HEAD with workflow-git.py check-complete before reporting success or emitting a
 done event. The commit itself is the reversible review surface.
 
@@ -457,13 +461,13 @@ log tail. Do not re-read a log whose command already ended with an exit code and
 open it only on failure and read the failing section. Between launching a blocking wait
 and its return, send no messages and make no other tool calls.
 
-When native context stats are available, prepare handoff/compaction near 70% used
+When native context stats are available, prepare compaction near 70% used
 and finish the safe checkpoint before another large slice near 85%. The account
 RPC does not supply context usage: until the host provides that metric, context
 thresholds are instruction guidance, not a claimed hard numeric guard. Report
 UNKNOWN rather than estimating. Use actual native compaction when available for
 the same objective. A fresh task still requires explicit user authorization;
-carry a compact handoff rather than the transcript. Do not create tasks or change
+carry the tracker's next step rather than the transcript. Do not create tasks or change
 model/effort automatically to work around limits.
 
 ## Doctor and ancillary duties
@@ -539,20 +543,21 @@ repair defers. It never stamps a marker to conceal an incomplete transaction.
 The safe set is deliberately narrow: clean files with one local link destination,
 an existing unique frontmatter identity plus an otherwise matching H1 missing
 only that ID, the adapter's owned hook changes, and harness sections that older
-bookkeeping repeated in CONTEXT/TODO/README (each merged into its first
-occurrence, a tracker keeping its latest line). Keep explicit disables,
+bookkeeping repeated in CONTEXT, TODO or README (each merged into its first
+occurrence, a tracker keeping its latest line); those files are repaired only
+when they exist, never created. Keep explicit disables,
 empty event arrays and local handlers. Preserve dirty/untracked files, malformed
 groups, conflicting identities and ambiguous destinations. Revalidate old,
 zero-ahead class A branches and worktree ownership immediately before `git branch
 -d`; class C, unmerged, young and in-use branches stay. Commit the remaining
-repair set, context/logbook and report with exact paths in one fix commit.
+repair set and report with exact paths in one fix commit.
 Restore only this transaction's unchanged writes/branch refs on commit failure;
 preserve unrelated index entries and concurrent user edits. A second clean check
 does not produce another repair commit.
 
-The final single skill also owns internal handoff, roadmap and procedure duties.
+The final single skill also owns internal handoff, project-page and procedure duties.
 Handoffs quote the actual request, phase, receipts, pending inputs and next safe
-action. Roadmaps reconcile real tracker/reference state and never create shipped
+action. The project page's generated block and roadmaps reconcile real tracker/reference state and never create shipped
 claims from heuristics. Record procedures only from verified work, preserving
 preconditions, exact scoped commands, expected results and permissions. Execute
 a recorded procedure only after its run gate; delegation cannot grant broader

@@ -19,7 +19,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I drops the script directory
 
 from orkest_core import (BRANCH_FILE, ID, KEY_FILE, WRITE_CAPABILITY, allocate_id, branch_allowed, detect_layout,
-                         id_number, next_action, parse_branch_policy, parse_tracker, phase_section, read_key, resolve_target, tracker_filename, tracker_key,
+                         fence_step, id_number, next_action, parse_branch_policy, parse_tracker, phase_section, read_key, resolve_target, tracker_filename, tracker_key,
                          tracker_layout, tracker_stem, tracker_suffix, upsert_section, drop_section_line,
                          merge_repeated_sections)
 
@@ -169,7 +169,7 @@ def goal_file(repo, name, base, session):
     if (not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_.-]*(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)*', name) or
             '..' in name.split('/')):
         refuse('must be a plain repository-relative path (letters, digits, `_`, `.`, `-`, `/`)')
-    if name in SHARED_DOCS or name.startswith('docs/orkest/'):
+    if name in SHARED_DOCS or name in RETIRED_DOCS or name.startswith('docs/orkest/'):
         refuse('is a document the harness writes itself')
     listed = git(repo, 'ls-tree', 'HEAD', '--', name, optional=True).split()
     if len(listed) < 3 or listed[1] != 'blob':
@@ -217,15 +217,22 @@ def goal_file(repo, name, base, session):
     if (session and re.search(r'(?mi)^Session-Id:[ \t]*' + re.escape(session) + r'[ \t]*$', message)) or (
             run_id and re.search(r'(?mi)^Orkest-Run:[ \t]*' + re.escape(run_id) + r'[ \t]*$', message)):
         refuse('was last committed by this run')
-    items, inside, fenced = [], False, False
-    text = git(repo, 'cat-file', 'blob', blob).lstrip('\ufeff')
+    items = done_when_items(git(repo, 'cat-file', 'blob', blob))
+    if not items:
+        refuse('has no "Done when" heading followed by a numbered or bulleted list')
+    return dict(path=name, blob=blob, commit=commit, items=items)
+
+
+def done_when_items(text):
+    """The lines of the first numbered or bulleted list under a heading with "Done when", as written."""
+    items, inside, fence = [], False, None
+    text = (text or '').lstrip('\ufeff')
     for line in text.splitlines():
-        if re.match(r'^[ \t]{0,3}(```|~~~)', line):
-            fenced = not fenced
+        delimiter, after = fence_step(line, fence)
+        if delimiter or fence is not None:
+            fence = after
             if items:
                 break
-            continue
-        if fenced:
             continue
         if re.match(r'^#{1,6}[ \t]', line):
             if items:
@@ -238,13 +245,101 @@ def goal_file(repo, name, base, session):
             items.append(line.rstrip())
         elif items:
             break
+    return items
+
+
+TICKET_FILE = '/orkest/ticket.md'  # where a run container receives its ticket's description (D-90)
+TICKET_GOAL = 'ticket:'
+
+
+def ticket_description_file(repo):
+    """The file holding the run's ticket description, or None: `ORKEST_TICKET_FILE`, else `/orkest/ticket.md`.
+
+    The runner writes it outside the repository from the board; a file inside the checkout could be the run's own
+    work, so it is refused, as is a named file that is missing."""
+    named = (os.environ.get('ORKEST_TICKET_FILE') or '').strip()
+    path = Path(named or TICKET_FILE)
+    if not path.is_file():
+        if named:
+            raise ValueError('Rule 24: ORKEST_TICKET_FILE names no file: ' + named)
+        return None
+    try:
+        path.resolve().relative_to(Path(repo).resolve())
+    except ValueError:
+        return path
+    raise ValueError('Rule 24: the ticket description ' + str(path) + ' is inside the repository; the runner writes '
+                     'it outside, from the board')
+
+
+def ticket_goal(repo, ticket):
+    """D-90 (v0.1-475): the description of the ticket the run started from, standing in for a goal file.
+
+    Returns path (`ticket:<KEY>`), ticket, sha256, title, what (the text before the Done-when list) and items (the
+    Done-when lines as written); refuses a missing description or one with no Done-when list."""
+    if not ticket:
+        raise ValueError('Rule 24: a ticket goal needs ORKEST_TICKET')
+    path = ticket_description_file(repo)
+    if not path:
+        raise ValueError('Rule 24: ticket ' + ticket + ' has no description file (ORKEST_TICKET_FILE or ' + TICKET_FILE +
+                         ')')
+    raw = path.read_bytes()
+    if len(raw) > 262144:
+        raise ValueError('Rule 24: the description of ticket ' + ticket + ' is over 256 KiB')
+    text = raw.decode('utf-8').lstrip('\ufeff').replace('\r\n', '\n')
+    items = done_when_items(text)
     if not items:
-        refuse('has no "Done when" heading followed by a numbered or bulleted list')
-    return dict(path=name, blob=blob, commit=commit, items=items)
+        raise ValueError('Rule 24: the description of ticket ' + ticket + ' has no "Done when" heading followed by a '
+                         'numbered or bulleted list')
+    lines = text.split('\n')
+    heading = next((i for i, line in enumerate(lines) if GOAL_HEADING.match(line)), len(lines))
+    title = next((re.sub(r'^#+\s*', '', line).strip() for line in lines if line.strip()), ticket)
+    what = '\n'.join(line for line in lines[:heading] if not re.match(r'^#\s', line)).strip()
+    return dict(path=TICKET_GOAL + ticket, ticket=ticket, sha256=hashlib.sha256(raw).hexdigest(), title=title,
+                what=what, items=items)
+
+
+def ticket_draft(goal, name):
+    """A tracker draft built from a ticket description: one phase, one box per Done-when line."""
+    joined = []
+    for item in goal['items']:  # a wrapped item's next lines belong to it
+        if GOAL_ITEM.match(item) or not joined:
+            joined.append(item)
+        else:
+            joined[-1] += ' ' + item.strip()
+    boxes = [re.sub(r'^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?', '', item).strip() for item in joined]
+    boxes = [re.sub(r'\s+', ' ', box) for box in boxes if box]
+    what = goal['what'] or goal['title']
+    return ('---\nid: ORK-PENDING\n---\n# ORK-PENDING: ' + name + '\n\n'
+            '## AI Continuation Prompt\n\nBuilt from ticket ' + goal['ticket'] + ' (' + goal['title'] + '). What to '
+            'build, as the ticket says:\n\n' + '\n'.join('> ' + line if line else '>' for line in what.split('\n')) +
+            '\n\nRead the project rules, docs/PROJECT.md and the source this touches before the plan.\n\n'
+            '## Open Questions\n\n_(none yet)_\n\n'
+            '## Architecture\n\nThe plan records the design and the exact files before the first edit.\n\n'
+            '## Current State\n\nPlan-only. No implementation or test result is claimed by this draft.\n\n'
+            '## Known Bugs\n\n_(none yet)_\n\n'
+            '## What Needs Testing\n\nEach box below, as the ticket\'s Done-when list states it.\n\n'
+            '## Implementation Status\n\n| Phase | State | Model | Effort | Description |\n|---|---|---|---|---|\n'
+            '| ORK-PENDING.1 | [ ] not started | Opus | high | ' + goal['title'].replace('|', '/') + ' |\n\n'
+            '## Checklist\n\n### Phase 1 — ' + goal['title'] + '\n\n> verify: unit\n> requires:\n>   skip_budget: 0\n\n' +
+            ''.join('- [ ] ORK-PENDING.1.%d — %s\n' % (index, box) for index, box in enumerate(boxes, 1)) +
+            '\n## Key Files Reference\n\n| File | Role |\n|---|---|\n| (the plan names them) | |\n\n'
+            '## Architecture Notes\n\nThe ticket\'s description is the goal; `## Acceptance (ticket)` quotes its '
+            'Done-when list.\n')
+
+
+def ticket_name(goal):
+    """An uppercase description token from the ticket's title, else its key."""
+    words = re.findall(r'[A-Za-z0-9]+', goal['title'])[:5]
+    name = '_'.join(word.upper() for word in words)
+    return name if re.fullmatch(r'[A-Z][A-Z0-9_]*', name or '') else goal['ticket'].replace('-', '_')
 
 
 def goal_section(goal):
-    """The tracker's acceptance section: the goal named, its blob, and its done-when lines quoted as written."""
+    """The tracker's acceptance section: the goal named, its blob (or the ticket and its description's hash), and
+    its done-when lines quoted as written."""
+    if goal.get('ticket') and goal['path'].startswith(TICKET_GOAL):
+        return ('## Acceptance (ticket)\n\n> ticket: ' + goal['ticket'] + '\n> ticket-sha256: ' + goal['sha256'] +
+                '\n>\n' + ''.join('> ' + line + '\n' for line in goal['items']) + '\n')
     return ('## Acceptance (goal)\n\n> goal: ' + goal['path'] + '\n> goal-blob: ' + goal['blob'] + '\n>\n' +
             ''.join('> ' + line + '\n' for line in goal['items']) + '\n')
 
@@ -256,6 +351,13 @@ def goal_guard(repo, tracker, goal=None):
     `goal` is the run state's record (path, blob, items), which the run cannot edit through the tracker: with it the
     tracker must still hold exactly the section bootstrap wrote, once. Without it the tracker's record is used."""
     text = (repo / tracker['path']).read_text(encoding='utf-8')
+    tickets = re.findall(r'(?m)^## Acceptance \(ticket\)[ \t]*\r?$', text)
+    if (goal and goal.get('ticket')) or (not goal and tickets):
+        # D-90: the ticket's description lives with the runner; the tracker keeps the section bootstrap wrote, once.
+        if len(tickets) != 1 or (goal and goal_section(goal).rstrip('\n') not in text.replace('\r\n', '\n')):
+            raise ValueError('Rule 24: the tracker\'s ## Acceptance (ticket) section no longer matches what bootstrap '
+                             'wrote from ticket ' + ((goal or {}).get('ticket') or '') + '; restore it')
+        return
     headings = re.findall(r'(?m)^## Acceptance \(goal\)[ \t]*$', text)
     if goal:
         if len(headings) != 1 or goal_section(goal).rstrip('\n') not in text.replace('\r\n', '\n'):
@@ -297,11 +399,29 @@ def goal_pointer(repo, options):
     # With no session variable (a container), the pending run is the single run-lock holder's (GDE-25).
     pending = read_session_json(repo, 'pending', session)
     goal = (pending.get('options') or {}).get('goal')
+    if goal and goal.startswith(TICKET_GOAL):
+        return dict(action='bootstrap', goal=goal, session=pending.get('session'),
+                    reason='Bootstrap the tracker from ' + goal + '\'s description (or pass your own grounded draft)',
+                    next_command=helper_command(repo) + session_flag(options, pending.get('session')) +
+                    ' bootstrap --lane unattended')
     if goal:
         return dict(action='bootstrap', goal=goal, session=pending.get('session'),
                     reason='Draft the tracker from ' + goal + ' and bootstrap it',
                     next_command=helper_command(repo) + session_flag(options, pending.get('session')) +
                     ' bootstrap --lane unattended --goal ' + goal + ' --name <NAME> --input-file <draft.md>')
+    ticket = env_ticket()
+    if ticket:
+        try:
+            found = ticket_description_file(repo) and ticket_goal(repo, ticket)
+        except (ValueError, OSError, UnicodeDecodeError):
+            found = None
+        if found:
+            branch = current_branch(repo)
+            return dict(action='bootstrap', goal=found['path'], reason=(
+                'No run yet; ticket ' + ticket + ' has a description with a Done-when list: start from it, and '
+                'bootstrap builds the tracker from it'),
+                next_command=helper_command(repo) + ' start ' + ticket + ' --lane unattended' +
+                ('' if branch == DETACHED else ' --own-branch ' + branch))
     names = sorted((p.name for p in repo.iterdir() if p.is_file() and re.fullmatch(r'(?i)goal[^/\\]*\.md', p.name)),
                    key=lambda n: (n != 'GOAL.md', n.lower()))
     head = git(repo, 'rev-parse', 'HEAD')
@@ -883,7 +1003,7 @@ def roadmap_command(repo, options):
 
     Interactive only; refused over uncommitted edits to the roadmap; `--dry` returns the text and writes nothing."""
     import orkest_roadmap
-    path = options.get('roadmap_path') or orkest_roadmap.DEFAULT_PATH
+    path = options.get('roadmap_path') or orkest_roadmap.default_path(repo)
     migration.checked_path(repo, path)
     if lane(options) == 'unattended':
         raise ValueError('Rule 24: unattended runs never refresh the roadmap')
@@ -905,7 +1025,8 @@ def roadmap_command(repo, options):
     before = target.read_bytes() if target.is_file() else None
     migration.atomic_write(target, result['text'].encode('utf-8'))
     try:
-        out['commit'] = scoped_commit(repo, options, 'docs(orkest): refresh the roadmap from the trackers', [path],
+        out['commit'] = scoped_commit(repo, options, 'docs(orkest): refresh the ' + ('project doc' if path.endswith(
+                                      'PROJECT.md') else 'roadmap') + ' from the trackers', [path],
                                       session, ticket='')
     except (ValueError, OSError):
         if before is None:
@@ -1341,10 +1462,20 @@ def start(repo, query='', options=None):
         result.update(action='stopped', reason='Dry run; no writes, locks or migration')
         return result
     resolution = result['resolution']
+    ticket = env_ticket()  # H-9: an invalid ORKEST_TICKET or another bound ticket refuses before any lock
+    if ticket and resolution['action'] == 'ask' and (query or '').strip().upper() == ticket:
+        # D-90 (v0.1-475): `start <ticket>` resumes the live tracker bound to that ticket, else builds one from it.
+        bound = [t for t in discover(repo) if t['lifecycle'] == 'live' and str(front_matter(
+            (repo / t['path']).read_text(encoding='utf-8')).get('ticket') or '').upper() == ticket]
+        if len(bound) == 1:
+            resolution = dict(resolution, action='run', target=bound[0], reason='The tracker bound to ' + ticket)
+        elif not bound:
+            resolution = dict(resolution, action='bootstrap', target=None,
+                              reason='Ticket ' + ticket + ' has no tracker yet; its description builds one')
+        result['resolution'] = resolution
     if resolution['action'] == 'ask':
         return dict(result, action='ask', reason=resolution['reason'])
     target = resolution['target']
-    ticket = env_ticket()  # H-9: an invalid ORKEST_TICKET or another bound ticket refuses before any lock
     check_ticket(repo, target, ticket)
     check_closed(repo, target, options)
     hold = holds(repo).get((target.get('id') or target['path'])) if target else None
@@ -1355,6 +1486,17 @@ def start(repo, query='', options=None):
     if options.get('goal') and not target and lane(options) == 'unattended':
         # H-6 (GDE-24): the person's committed goal stands in for the missing tracker; checked before any lock.
         options['goal'] = goal_file(repo, options['goal'], git(repo, 'rev-parse', 'HEAD'), session_id(options))['path']
+    elif not target and ticket and not options.get('goal') and ticket_description_file(repo):
+        # D-90 (v0.1-475): the description of the ticket the run started from is its goal, in either lane.
+        try:
+            goal = ticket_goal(repo, ticket)
+            options['goal'], options['goal_sha256'] = goal['path'], goal['sha256']
+        except (ValueError, OSError) as error:
+            if lane(options) == 'unattended':
+                raise
+            # A person is here to draft the tracker, so a description without a Done-when list is no obstacle.
+            options['goal'] = None
+            result['ticket_note'] = str(error) + '; draft the tracker as usual'
     else:
         options['goal'] = None
     preflight(repo, target, options)
@@ -1447,7 +1589,7 @@ def start(repo, query='', options=None):
             release(repo, dict(options, session=session))
             raise
     saved_options = {key: options.get(key) for key in
-                     ('no_commit', 'no_promote', 'stop_at', 'own_branch', 'goal')}
+                     ('no_commit', 'no_promote', 'stop_at', 'own_branch', 'goal', 'goal_sha256')}
     saved_options.update(lane=lane(options), person_invoked=lane(options) == 'interactive', default_run=True)
     state = dict(schema=1, session=session, target=target['path'] if target else None,
                  query=query, branch=result['branch'], base=git(repo, 'rev-parse', 'HEAD'),
@@ -1543,7 +1685,17 @@ def bootstrap(repo, options):
         raise ValueError('Bootstrap requires the owning pending run')
     saved = pending.get('options', {})
     goal = None
-    if lane(options) == 'unattended' or saved.get('lane') == 'unattended':
+    if str(saved.get('goal') or '').startswith(TICKET_GOAL):
+        # D-90 (v0.1-475): the run's ticket description, re-read; the ticket stays the one the run started with.
+        if lane(options) != saved.get('lane') or (options.get('goal') and options['goal'] != saved['goal']):
+            raise ValueError('Rule 24: this run started from ' + saved['goal'] + '; bootstrap it from that ticket')
+        if env_ticket() and TICKET_GOAL + env_ticket() != saved['goal']:
+            raise ValueError('Rule 24: ORKEST_TICKET changed since start (' + saved['goal'] + ')')
+        goal = ticket_goal(repo, saved['goal'][len(TICKET_GOAL):])
+        if goal['sha256'] != saved.get('goal_sha256'):
+            raise ValueError('Rule 24: the description of ' + saved['goal'] + ' changed since start; start again from '
+                             'the current one')
+    elif lane(options) == 'unattended' or saved.get('lane') == 'unattended':
         # H-6 (GDE-24): only from the goal file named at start, still committed by a person and unchanged.
         if not options.get('goal') or not saved.get('goal') or lane(options) != saved.get('lane'):
             raise ValueError('Rule 24: unattended bootstrap is forbidden')
@@ -1554,23 +1706,29 @@ def bootstrap(repo, options):
     preflight(repo, None, saved)
     if git(repo, 'rev-parse', 'HEAD') != pending.get('base'):
         raise ValueError('Repository advanced since bootstrap preflight; restart discovery')
-    name = options.get('name') or ''
+    name = options.get('name') or (ticket_name(goal) if goal and goal.get('ticket') else '')
     if not re.fullmatch(r'[A-Z][A-Z0-9_]*(?:-[A-Z0-9_]+)*', name):
         raise ValueError('Name must be an uppercase description token')
-    if not options.get('input_file'):
+    generated = not options.get('input_file') and bool(goal and goal.get('ticket'))
+    if options.get('input_file'):
+        draft = draft_path(repo, options['input_file']).read_text(encoding='utf-8')
+    elif goal and goal.get('ticket'):
+        draft = ticket_draft(goal, name)  # D-90: the tracker comes from the ticket's description
+    else:
         raise ValueError('A repository-grounded draft is required')
-    draft = draft_path(repo, options['input_file']).read_text(encoding='utf-8')
     sections = ('AI Continuation Prompt', 'Open Questions', 'Architecture', 'Current State',
                 'Known Bugs', 'What Needs Testing', 'Implementation Status', 'Checklist',
                 'Key Files Reference', 'Architecture Notes')
     if any('## ' + section not in draft.splitlines() for section in sections):
         raise ValueError('Draft is missing a required protocol section')
-    if re.search(r'<TBD>|___|Replace with|YYYY-MM-DD|^- \[[xX]\]', draft, re.M):
+    # A draft generated from the ticket holds the ticket's own words ("Replace with the new API"), not placeholders.
+    if not generated and re.search(r'<TBD>|___|Replace with|YYYY-MM-DD|^- \[[xX]\]', draft, re.M):
         raise ValueError('Draft contains placeholders or unearned checked boxes')
     if re.search(r'(?m)^\s*\*\*Resolution:\*\*\s*$', draft):
         raise ValueError('Draft has unresolved Open Questions')
-    if re.search(r'(?mi)^#{1,6}[ \t]+Acceptance \(goal\)', draft):
-        raise ValueError('Draft may not hold an Acceptance (goal) section; bootstrap writes it from the goal file')
+    if re.search(r'(?mi)^#{1,6}[ \t]+Acceptance \((goal|ticket)\)', draft):
+        raise ValueError('Draft may not hold an Acceptance (goal) or (ticket) section; bootstrap writes it from the '
+                         'goal file or the ticket')
     identities = []
     # Descriptions collide casefolded across every tracker suffix and lifecycle folder.
     legacy = [*repo.glob('docs/*.md'), *(repo / 'docs/impl').rglob('*.md')]
@@ -1637,26 +1795,9 @@ def bootstrap(repo, options):
     if any(not box['id'].startswith(identity + '.') for box in parsed['boxes']):
         raise ValueError('New tracker boxes must use ORK-PENDING identity')
     preview = bool(saved.get('no_commit'))
-    link = '[' + identity + ': ' + name + '](orkest/' + tracker_filename(name) + ')'
+    # D-90 (v0.1-475): the tracker is the record. Bootstrap writes no CONTEXT, TODO, docs index or logbook line;
+    # the project doc's generated block and the board show the new tracker.
     writes = {}
-    for filename, heading in [('docs/CONTEXT.md', 'Active implementation'),
-                              ('docs/TODO.md', 'Implementation queue'),
-                              ('docs/README.md', 'Implementation trackers')]:
-        path = migration.checked_path(repo, filename)
-        old = read_doc(path, '# ' + Path(filename).stem + '\n')
-        # One line per tracker inside one section per heading; never a new heading per bootstrap.
-        writes[filename] = upsert_section(old, heading, '[' + identity + ':',
-                                          '- ' + link + ' — plan-only' + (' preview' if preview else '') + '.')
-    log = 'docs/orkest/LOGBOOK.md'
-    old_log = migration.checked_path(repo, log)
-    prefix = read_doc(old_log, '# Logbook\n')
-    writes[log] = prefix.rstrip() + ('\n\n## ' + date + ' — ' + identity + ': ' + name + '\n\n'
-        '### Accomplished\n\n- Created a grounded plan-only tracker.\n\n'
-        '### Decisions\n\n- Allocate identity locally; implementation evidence remains unclaimed.\n\n'
-        '### Blockers\n\n- See tracker questions and dependencies; implementation is still unverified.\n\n'
-        '### Next\n\n- Execute the first runnable phase under the Orkest workflow.\n')
-    writes[log] = follow_newlines(prefix, writes[log])
-    writes.update(rotated_logbook(repo, log, writes[log]))
     writes.update({target: body, 'docs/orkest/.next-id': str(allocation['next_counter']) + '\n',
                    'docs/orkest/.layout': '1\n'})
     # An open edit to a shared doc is committed on its own first; any other dirty write target stays a stop.
@@ -1690,7 +1831,9 @@ def bootstrap(repo, options):
                         migration.atomic_write(path, content)
         raise
     pending.update(target=target, bootstrap_commit=commit, bootstrap_preview=preview)
-    if goal:
+    if goal and goal.get('ticket'):
+        pending['goal'] = dict(path=goal['path'], ticket=goal['ticket'], sha256=goal['sha256'], items=goal['items'])
+    elif goal:
         pending['goal'] = dict(path=goal['path'], blob=goal['blob'], commit=goal['commit'], items=goal['items'])
     save_json(state_path(repo, identity), pending)
     save_session_json(repo, 'active', session, dict(target=target, key=identity))
@@ -1735,9 +1878,30 @@ def uncovered_targets(record, argv):
     return [target for target in wanted if not any(target == name or target.startswith(name + '.') for name in ran)]
 
 
-# Every tracker writes these, so another session's open edit to one is routine, not an ownership question.
-SHARED_DOCS = ('docs/CONTEXT.md', 'docs/TODO.md', 'docs/README.md', 'docs/CAPABILITIES.md',
-               'docs/orkest/LOGBOOK.md', 'docs/LOGBOOK.md')
+# Docs the harness writes for every tracker, so another session's open edit to one is routine, not an ownership
+# question. Since D-90 (v0.1-475) that is the project doc's generated block and an existing CAPABILITIES.md; the
+# retired CONTEXT/TODO/README/LOGBOOK are never written, and stay listed so a goal file can never be one of them.
+SHARED_DOCS = ('docs/PROJECT.md', 'docs/ROADMAP.md', 'docs/CAPABILITIES.md')
+RETIRED_DOCS = ('docs/CONTEXT.md', 'docs/TODO.md', 'docs/BACKLOG.md', 'docs/README.md', 'docs/DOCS-PROTOCOL.md',
+                'docs/orkest/LOGBOOK.md', 'docs/LOGBOOK.md')
+
+
+def with_closing_note(text, note):
+    """The tracker with `note` added under its one `## Closing note` section (created at the end when missing)."""
+    if re.search(r'(?m)^## Closing note[ \t]*\r?$', text):
+        return follow_newlines(text, text.rstrip() + '\n' + note)
+    return follow_newlines(text, text.rstrip() + '\n\n## Closing note\n' + note)
+
+
+def tracker_note(heading, sections, date=None):
+    """A dated note for the tracker (D-90: the tracker's notes replace the logbook): `### heading — date` and the
+    non-empty lists of `sections` (accomplished, decisions, blockers, next)."""
+    text = '\n### ' + heading + ' — ' + (date or datetime.date.today().isoformat()) + '\n'
+    for key in ('accomplished', 'decisions', 'blockers', 'next'):
+        items = [item for item in (sections.get(key) or []) if str(item).strip()]
+        if items:
+            text += '\n' + key.capitalize() + ':\n\n' + ''.join('- ' + item + '\n' for item in items)
+    return text
 
 
 def dirty_paths(repo):
@@ -1763,10 +1927,6 @@ def ticket_of(tracker):
     return (tracker.get('id') or tracker.get('path') or '') if tracker else ''
 
 
-def rotated_logbook(repo, log, text):
-    """An oversized logbook rotates inside the same harness commit: {path: text}, or {} under the limits."""
-    import orkest_logbook
-    return orkest_logbook.rotate_writes(repo, log, text)
 
 
 COMMIT_LOCK_DEPTH = [0]
@@ -1776,7 +1936,7 @@ COMMIT_LOCK_STALE_S = 600
 class commit_lock:
     """The checkout's short commit mutex (`<git-dir>/orkest/commit.lock`), re-entrant within one process.
 
-    Parallel runs in one checkout share one index and the shared docs (CONTEXT, TODO, LOGBOOK): each harness
+    Parallel runs in one checkout share one index and the shared docs (the project doc's block): each harness
     read-modify-write of those docs and each `git add` + `git commit` holds it, nothing longer (never a test run).
     A holder gone for COMMIT_LOCK_STALE_S is taken over; otherwise the caller waits up to
     ORKEST_COMMIT_LOCK_WAIT_S (default 300) and then stops with the holder named."""
@@ -1970,10 +2130,100 @@ def locked_commit(repo, options, message, paths, session, ticket=None):
     return git(repo, 'rev-parse', 'HEAD')
 
 
-def promotion_roadmap(repo, promoted):
-    """The refreshed roadmap for a promotion, or None: only an existing, clean roadmap with balanced markers."""
+FOLD_FILES = ('PROJECT.md', 'decisions.md', 'summary.md', 'fold.json')
+
+
+def fold_command(repo, options):
+    """`fold`: draft `docs/PROJECT.md` from `docs/CONTEXT.md` and `docs/ROADMAP.md` (D-90).
+
+    Without `--apply` it writes the draft, the archive text and a summary of what it kept, dropped and archived under
+    `<git-dir>/orkest/fold/` and changes nothing in the tree. `--apply` writes exactly that draft, appends the
+    archive, turns both sources into one-line pointers and commits those files, refusing when a source, the archive
+    or the draft changed since the draft was made, or when PROJECT.md already exists. Interactive only."""
+    import orkest_project
     import orkest_roadmap
-    path = orkest_roadmap.DEFAULT_PATH
+    if lane(options) == 'unattended':
+        raise ValueError('Rule 24: unattended runs never fold the project doc')
+    folder = metadata(repo) / 'fold'
+    sources = {name: ((repo / name).read_bytes().decode('utf-8') if (repo / name).is_file() else None)
+               for name in orkest_project.SOURCES}
+    archive = (repo / orkest_project.ARCHIVE).read_bytes().decode('utf-8') if (repo / orkest_project.ARCHIVE).is_file() else None
+    hashes = {name: orkest_project.digest(text) if text is not None else None
+              for name, text in list(sources.items()) + [(orkest_project.ARCHIVE, archive)]}
+    if (repo / orkest_project.PATH).exists():
+        raise ValueError(orkest_project.PATH + ' already exists: this project is folded; edit it by hand')
+    if all(text is None for text in sources.values()):
+        raise ValueError('Nothing to fold: neither docs/CONTEXT.md nor docs/ROADMAP.md exists; `roadmap --create` '
+                         'writes a new ' + orkest_project.PATH)
+    apply_command = helper_command(repo) + ' fold --apply'
+    if not options.get('apply'):
+        trackers = discover_all(repo)
+        block = orkest_roadmap.render(trackers, roadmap_columns(repo), datetime.date.today(),
+                                      orkest_roadmap.updated_dates(repo, trackers))
+        result = orkest_project.fold(sources['docs/CONTEXT.md'], sources['docs/ROADMAP.md'], block,
+                                     fallback=repo.name)
+        archive_new = orkest_project.archive_text(archive, result['archive_rows'])
+        summary = orkest_project.summary_text(result, {k: v for k, v in hashes.items() if k in sources}, apply_command)
+        folder.mkdir(parents=True, exist_ok=True)
+        record = dict(schema=1, sources=hashes, pointers=result['pointers'],
+                      draft=orkest_project.digest(result['text']), archive=orkest_project.digest(archive_new),
+                      archived=len(result['summary']['archived']))
+        for name, text in (('PROJECT.md', result['text']), ('decisions.md', archive_new), ('summary.md', summary),
+                           ('fold.json', json.dumps(record, indent=2) + '\n')):
+            migration.atomic_write(folder / name, text.encode('utf-8'))
+        return dict(action='fold', stage='draft', committed=False, draft=str(folder / 'PROJECT.md'),
+                    archive=str(folder / 'decisions.md'), summary_path=str(folder / 'summary.md'), summary=summary,
+                    next_command=apply_command,
+                    note='Nothing in the tree changed. Read the draft and the summary; apply writes exactly them.')
+    record = read_json(folder / 'fold.json', None)
+    if not record or not all((folder / name).is_file() for name in FOLD_FILES):
+        raise ValueError('No fold draft: run `fold` first, read the draft and the summary, then `fold --apply`')
+    if record.get('sources') != hashes:
+        raise ValueError('A source changed since the fold was drafted (' + ', '.join(
+            name for name in hashes if (record.get('sources') or {}).get(name) != hashes[name]) +
+            '); run `fold` again and read the new draft')
+    draft = (folder / 'PROJECT.md').read_bytes().decode('utf-8')
+    archive_new = (folder / 'decisions.md').read_bytes().decode('utf-8')
+    if orkest_project.digest(draft) != record.get('draft') or orkest_project.digest(archive_new) != record.get('archive'):
+        raise ValueError('The fold draft changed after it was made; run `fold` again')
+    writes = {orkest_project.PATH: draft}
+    writes.update(record.get('pointers') or {})
+    if record.get('archived') or archive is not None:
+        if archive_new != (archive or ''):
+            writes[orkest_project.ARCHIVE] = archive_new
+    dirty = git(repo, 'status', '--porcelain', '--untracked-files=all', '--', *sorted(writes))
+    if dirty:
+        raise ValueError('The fold would mix existing edits: ' + dirty)
+    session = session_id(options)
+    if not session:
+        raise ValueError('The fold commit needs a session id (--session or the engine variable)')
+    before = {name: (repo / name).read_bytes() if (repo / name).is_file() else None for name in writes}
+    try:
+        for name, text in writes.items():
+            target = migration.checked_path(repo, name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            migration.atomic_write(target, text.encode('utf-8'))
+        commit = scoped_commit(repo, options, 'docs(orkest): fold ' + ' and '.join(
+            sorted(n.split('/')[-1] for n in record.get('pointers') or {})) + ' into PROJECT.md (D-90)\n\n' +
+            str(record.get('archived') or 0) + ' superseded decision rows moved to ' + orkest_project.ARCHIVE + '.',
+            sorted(writes), session, ticket='')
+    except (ValueError, OSError):
+        for name, content in before.items():
+            if content is None:
+                (repo / name).unlink(missing_ok=True)
+            else:
+                migration.atomic_write(repo / name, content)
+        raise
+    for name in FOLD_FILES:
+        (folder / name).unlink(missing_ok=True)
+    return dict(action='fold', stage='applied', committed=True, commit=commit, paths=sorted(writes))
+
+
+def promotion_roadmap(repo, promoted):
+    """The refreshed project doc (or roadmap) for a promotion, or None: only an existing, clean one with balanced
+    markers."""
+    import orkest_roadmap
+    path = orkest_roadmap.default_path(repo)
     if not (repo / path).is_file() or git(repo, 'status', '--porcelain', '--', path):
         return None
     result = orkest_roadmap.refresh(repo, discover_all(repo), roadmap_columns(repo, promoted), path)
@@ -2545,20 +2795,13 @@ def logbook_draft(repo, name):
     return draft
 
 
-def logbook_path(repo):
-    """Legacy logbook stays in use until the layout move commits (Rule 1)."""
-    facts = layout(repo)
-    if facts['layout'] == 'mixed' and tracked_logbook(repo):
-        return 'docs/orkest/LOGBOOK.md'  # the real history is already there; a stray legacy file must not grow
-    return 'docs/LOGBOOK.md' if facts['layout'] in ('old', 'mixed') else 'docs/orkest/LOGBOOK.md'
 
 
-def tracked_logbook(repo):
-    return bool(git(repo, 'ls-files', '--', 'docs/orkest/LOGBOOK.md').strip())
 
 
 def simple(repo, options):
-    """Genuinely simple work: no tracker, yet executed verification, exact-path commit and logbook."""
+    """Genuinely simple work: no tracker, yet executed verification and an exact-path commit whose message carries
+    the proof and the four lists (D-90: git, not a logbook, is the record)."""
     repo = migration.repository(repo)
     if lane(options) == 'unattended':
         raise ValueError('Rule 24: the simple route is a person-invoked interactive action')
@@ -2597,11 +2840,6 @@ def simple(repo, options):
         return dict(action='stopped', reason=budget['reason'], budget=budget)
     if options.get('dry'):
         return dict(action='stopped', reason='Dry run; no verification, writes or locks', paths=paths)
-    log = logbook_path(repo)
-    dirty = set(git(repo, 'diff', '--name-only').splitlines()) | set(git(repo, 'diff', '--cached', '--name-only').splitlines())
-    dirty |= set(git(repo, 'ls-files', '--others', '--exclude-standard').splitlines())
-    if log in dirty:
-        raise ValueError('Existing logbook edits need ownership first: ' + log)
     session = acquire(repo, dict(path='<simple>'), options)
     options['session'] = session
     try:
@@ -2626,25 +2864,13 @@ def simple(repo, options):
         release(repo, options)
         return dict(action='stopped', committed=False, preview=True, receipt=receipt,
                     reason='No-commit preview; verification executed, nothing written')
-    date = datetime.date.today().isoformat()
-    path = migration.checked_path(repo, log)
-    before = path.read_bytes() if path.is_file() else None
-    text = (before.decode('utf-8') if before is not None else '# Logbook\n').rstrip() + '\n\n## ' + date + ' — simple: ' + title + '\n'
-    sections = dict(draft)
-    sections['accomplished'] = list(draft['accomplished']) + ['Verified: ' + proof]
-    for key in ('accomplished', 'decisions', 'blockers', 'next'):
-        text += '\n### ' + key.capitalize() + '\n\n' + ''.join('- ' + item + '\n' for item in sections[key])
-    try:
-        migration.atomic_write(path, text.encode('utf-8'))
-        commit = scoped_commit(repo, options, kind + '(orkest): simple — ' + title + '\n\n' + proof, paths + [log], session, ticket='')
-    except (ValueError, OSError):
-        if before is None:
-            path.unlink(missing_ok=True)
-        else:
-            migration.atomic_write(path, before)
-        raise
+    # D-90 (v0.1-475): git is the record of simple work. The commit message carries the proof and the four lists;
+    # no logbook file is written.
+    body = proof + '\n' + tracker_note('simple', draft).split('\n', 2)[2].rstrip()
+    commit = scoped_commit(repo, options, kind + '(orkest): simple — ' + title + '\n\n' + body, paths, session,
+                           ticket='')
     release(repo, options)
-    return dict(action='done', committed=True, commit=commit, receipt=receipt, logbook=log, budget=budget)
+    return dict(action='done', committed=True, commit=commit, receipt=receipt, budget=budget)
 
 
 def adopted_phase(tracker, phase):
@@ -2760,8 +2986,7 @@ def adopt(repo, options):
     if options.get('dry'):
         return dict(action='stopped', reason='Dry run; adopt writes nothing', would_adopt=ids, suffix=suffix,
                     would_tick=sorted(greens))
-    log = logbook_path(repo)
-    dirty = git(repo, 'status', '--porcelain', '--untracked-files=all', '--', tracker['path'], log)
+    dirty = git(repo, 'status', '--porcelain', '--untracked-files=all', '--', tracker['path'])
     if dirty:
         raise ValueError('Adopt would mix existing edits: ' + dirty)
     path = migration.checked_path(repo, tracker['path'])
@@ -2778,36 +3003,29 @@ def adopt(repo, options):
     reparsed = parse_tracker(text, tracker['path'])
     if reparsed['errors'] or any(not b['adopted'] for b in reparsed['boxes'] if b['id'] in ids):
         raise ValueError('Adopted suffix did not round-trip through the tracker parser')
-    logpath = migration.checked_path(repo, log)
-    before = logpath.read_bytes() if logpath.is_file() else None
-    entry = ('\n\n## ' + date + ' — Adopt ' + (tracker['id'] or tracker['title']) + ' (' + str(len(ids)) + ' boxes)\n\n'
-             '### Accomplished\n\n- Adopted ' + str(len(ids)) + ' boxes that shipped before the helper: ' +
-             ', '.join(ids) + ('; ticked on a fresh green: ' + ', '.join(sorted(greens)) if greens else '') + '.\n\n'
-             '### Decisions\n\n- ' + who + ' accepted them; evidence ' + evidence + ('; reason: ' + reason if reason else '') +
-             '. Adopt never applies to new work.\n\n'
-             '### Blockers\n\n- None.\n\n### Next\n\n- Promote only after the remaining boxes are earned and audited.\n')
+    # D-90 (v0.1-475): the adoption note goes into the tracker itself, not a logbook.
+    text = follow_newlines(text, text.rstrip() + '\n' + tracker_note('Adopt ' + str(len(ids)) + ' boxes', dict(
+        accomplished=['Adopted ' + str(len(ids)) + ' boxes that shipped before the helper: ' + ', '.join(ids) +
+                      ('; ticked on a fresh green: ' + ', '.join(sorted(greens)) if greens else '') + '.'],
+        decisions=[who + ' accepted them; evidence ' + evidence + ('; reason: ' + reason if reason else '') +
+                   '. Adopt never applies to new work.']), date))
     created = len(CREATED_LOCKS)
     session = acquire(repo, tracker, options)
     options['session'] = session
     created = len(CREATED_LOCKS) > created  # an adopt inside the caller's own run leaves that run its lock
     try:
         migration.atomic_write(path, text.encode('utf-8'))
-        migration.atomic_write(logpath, ((before.decode('utf-8') if before is not None else '# Logbook\n').rstrip() + entry).encode('utf-8'))
         commit = scoped_commit(repo, options, 'docs(orkest): adopt ' + str(len(ids)) + ' boxes in ' +
                                (tracker['id'] or tracker['title']) + '\n\nAccepted by ' + who + '; evidence ' + evidence +
-                               '\nBoxes: ' + ', '.join(ids), [tracker['path'], log], session)
+                               '\nBoxes: ' + ', '.join(ids), [tracker['path']], session)
     except (ValueError, OSError):
         migration.atomic_write(path, old.encode('utf-8'))
-        if before is None:
-            logpath.unlink(missing_ok=True)
-        else:
-            migration.atomic_write(logpath, before)
         if created:
             release(repo, options, sticky=False)
         raise
     if created:
         release(repo, options, sticky=False)
-    return dict(action='done', committed=True, commit=commit, adopted=ids, evidence=evidence, logbook=log)
+    return dict(action='done', committed=True, commit=commit, adopted=ids, evidence=evidence)
 
 
 PARALLEL = re.compile(r'(?m)^>\s*parallel:\s*yes\s*$')
@@ -2910,7 +3128,7 @@ def next_step(repo, state, tracker, saved, only=None):
     if all_bookkept and saved.get('lane') == 'interactive' and unwritten_drafts(repo, state, tracker):
         # GDE-23.7.2: phases an unattended run closed and a person finishes: their deferred entry is written first.
         return dict(action='commit-run', phases=unwritten_drafts(repo, state, tracker), reason=(
-            'Write the logbook entry and CONTEXT line the unattended run deferred, before the final audit')), True
+            'Write the closing note the unattended run deferred into the tracker, before the final audit')), True
     if (all_bookkept and saved.get('lane') == 'interactive' and
             not any(saved.get(k) for k in ('no_commit', 'no_promote', 'stop_at'))):
         try:
@@ -2950,12 +3168,12 @@ def next_step(repo, state, tracker, saved, only=None):
         result.update(fresh_gate=gate['id'], fresh_gates=sorted({verdict['id'] for verdict in covered.values()}))
         if unwritten_drafts(repo, state, tracker):
             return dict(action='commit-run', fresh_gate=gate['id'], reason=(
-                'Write the run\'s one logbook entry and CONTEXT line, covering every phase')), True
+                'Write the run\'s one closing note into the tracker, covering every phase')), True
     return result, True
 
 
 def run_bookkeeping(repo, options, state, state_file, tracker):
-    """`commit-run` (H-5, GDE-23): an unattended run's one logbook entry and CONTEXT/TODO line, for every phase."""
+    """`commit-run` (H-5, GDE-23): an unattended run's one closing note in the tracker, for every phase."""
     saved, session = state['options'], state['session']
     numbers = unwritten_drafts(repo, state, tracker)
     if not numbers:
@@ -2982,22 +3200,13 @@ def run_bookkeeping(repo, options, state, state_file, tracker):
                                                           key=lambda v: v.get('finished') or ''))
     for name in ('decisions', 'blockers', 'next'):
         sections[name] = list(dict.fromkeys(item for n in numbers for item in records[n]['deferred_logbook'][name]))
-    writes = {}
-    log = 'docs/orkest/LOGBOOK.md'
-    prefix = read_doc(migration.checked_path(repo, log), '# Logbook\n')
-    writes[log] = prefix.rstrip() + '\n\n## ' + date + ' — ' + key + ': unattended run, phases ' + ', '.join(numbers) + '\n'
-    for name in ('accomplished', 'decisions', 'blockers', 'next'):
-        writes[log] += '\n### ' + name.capitalize() + '\n\n' + ''.join('- ' + item + '\n' for item in sections[name])
-    writes[log] = follow_newlines(prefix, writes[log])
-    writes.update(rotated_logbook(repo, log, writes[log]))
-    link = '[' + key + ': ' + (tracker.get('title') or key) + '](' + posixpath.relpath(tracker['path'], 'docs') + ')'
-    for name, heading, text in [
-            ('docs/CONTEXT.md', 'Active implementation', 'Shipped ' + ', '.join(titles) + ' (unattended run); source ' +
-             head + ', executed tests, QA' + (' and fresh gate ' + gate['id'] if gate else '') + ' recorded.'),
-            ('docs/TODO.md', 'Implementation queue', ', '.join(titles) + ' Shipped (unattended run); waiting for a '
-             'person to review and promote.')]:
-        old = read_doc(migration.checked_path(repo, name), '# ' + Path(name).stem + '\n')
-        writes[name] = upsert_section(old, heading, '[' + key + ':', '- ' + link + ' — ' + text)
+    # D-90 (v0.1-475): the run's closing note goes into the tracker, not a logbook or CONTEXT/TODO.
+    sections['accomplished'].append('Shipped ' + ', '.join(titles) + ' (unattended run); source ' + head[:12] +
+                                    ', executed tests, QA' + (' and fresh gate ' + gate['id'] if gate else '') +
+                                    ' recorded; waiting for a person to review and promote.')
+    old = (repo / tracker['path']).read_text(encoding='utf-8')
+    writes = {tracker['path']: with_closing_note(old, tracker_note('Unattended run, phases ' + ', '.join(numbers),
+                                                                   sections, date))}
     commit_existing_shared(repo, saved, session, writes, 'run bookkeeping')
     dirty = dirty_paths(repo)
     if dirty.intersection(writes):
@@ -3016,6 +3225,7 @@ def run_bookkeeping(repo, options, state, state_file, tracker):
                 migration.atomic_write(repo / name, content)
         raise
     state['run_bookkeeping'] = commit
+    stamp_tracker(records, writes[tracker['path']])
     for number in numbers:  # on the phase records, which a restarted run keeps
         records[number]['run_logbook'] = commit
     save_json(state_file, state)
@@ -3228,18 +3438,10 @@ def boundary_step(repo, options, state, state_file, tracker, record):
         title = (tracker['id'] or Path(tracker['path']).stem) + ' phases ' + ', '.join(scope)
     state_label = 'Executed, unverified preview' if saved.get('no_commit') else 'Shipped'
     writes = {}
-    # H-5 (GDE-23): an unattended run commits the tracker status and QA report per phase; its logbook entry and the
-    # CONTEXT/TODO line are written once by `commit-run` at the end of the run.
+    # H-5 (GDE-23): an unattended run commits the tracker status and QA report per phase; its run note is written
+    # once by `commit-run` at the end of the run. D-90 (v0.1-475): the phase's log lives in the tracker, under its
+    # QA heading; nothing writes CONTEXT, TODO or a logbook.
     deferred = saved.get('lane') == 'unattended'
-    key = tracker['id'] or Path(tracker['path']).stem
-    link = '[' + key + ': ' + (tracker.get('title') or key) + '](' + posixpath.relpath(tracker['path'], 'docs') + ')'
-    for name, heading, text in [] if deferred else [
-            ('docs/CONTEXT.md', 'Active implementation', state_label + ' ' + title + '; source ' + record['source_head'] + ', executed tests and QA recorded.'),
-            ('docs/TODO.md', 'Implementation queue', title + ' ' + state_label + '; continue the next runnable phase.')]:
-        path = migration.checked_path(repo, name)
-        old = read_doc(path, '# ' + Path(name).stem + '\n')
-        # The tracker's single line moves forward; the file does not grow per phase.
-        writes[name] = upsert_section(old, heading, '[' + key + ':', '- ' + link + ' — ' + text)
     target = tracker['path']
     old = (repo / target).read_text(encoding='utf-8')
     text = old
@@ -3251,14 +3453,7 @@ def boundary_step(repo, options, state, state_file, tracker, record):
     writes[target] = text.rstrip() + '\n\n### ' + heading + ' — ' + date + '\n\n' + (
         'Advisory findings: ' + '; '.join(report['findings']) if report['findings'] else 'No mechanical QA findings.') + '\n'
     if not deferred:
-        log = 'docs/LOGBOOK.md' if state.get('migration_pending') and not tracked_logbook(repo) else 'docs/orkest/LOGBOOK.md'
-        path = migration.checked_path(repo, log)
-        prefix = read_doc(path, '# Logbook\n')
-        writes[log] = prefix.rstrip() + '\n\n## ' + date + ' — ' + title + '\n'
-        for key in ('accomplished', 'decisions', 'blockers', 'next'):
-            writes[log] += '\n### ' + key.capitalize() + '\n\n' + ''.join('- ' + item + '\n' for item in draft[key])
-        writes[log] = follow_newlines(prefix, writes[log])
-        writes.update(rotated_logbook(repo, log, writes[log]))
+        writes[target] += tracker_note(title + ' ' + state_label.lower(), draft, date)
     report_path = record.get('report_path') or 'docs/orkest/qa/' + (tracker['id'] or Path(target).stem) + '-' + phase + '.json'
     writes[report_path] = json.dumps(report, indent=2, ensure_ascii=False) + '\n'
     commit_existing_shared(repo, saved, session, writes, 'phase ' + phase + ' bookkeeping')
@@ -3270,7 +3465,7 @@ def boundary_step(repo, options, state, state_file, tracker, record):
         for name, content in writes.items():
             migration.atomic_write(migration.checked_path(repo, name), content.encode('utf-8'))
         commit = None if saved.get('no_commit') else scoped_commit(repo, saved,
-            'docs(orkest): ' + title + (' QA and phase status (logbook and CONTEXT at the end of the run)' if deferred
+            'docs(orkest): ' + title + (' QA and phase status (run note at the end of the run)' if deferred
                                         else ' QA and phase bookkeeping'), list(writes), session)
     except (ValueError, OSError):
         for name, content in before.items():
@@ -3382,8 +3577,7 @@ def final_gates(repo, state, tracker):
                           '--name <name> -- <full tier command>` on this HEAD')
         raise ValueError('; '.join(blocks))
     reference = 'docs/reference/' + feature.lower() + '.md'
-    owned.update(['docs/CONTEXT.md', 'docs/TODO.md', 'docs/README.md', 'docs/CAPABILITIES.md',
-                  'docs/orkest/LOGBOOK.md', reference])
+    owned.update([reference] + (['docs/CAPABILITIES.md'] if (repo / 'docs/CAPABILITIES.md').is_file() else []))
     owned.update(state['phases'][phase].get('report_path') or 'docs/orkest/qa/' + (tracker['id'] or Path(tracker['path']).stem) + '-' + phase + '.json'
                  for phase in earned_phases)
     # The shared docs are committed as they are by the audit and promotion steps themselves.
@@ -3430,25 +3624,20 @@ def final_step(repo, options, state, state_file, tracker):
                 writes[new_name] = rewritten
     name = tracker['title'] if tracker['id'] else tracker_stem(source)
     link = '[' + (tracker['id'] or name) + ': ' + name + '](orkest/done/' + Path(source).name + ')'
-    for path, heading in [('docs/CONTEXT.md', 'Completed implementation'), ('docs/TODO.md', 'Completed'),
-                          ('docs/README.md', 'Completed trackers'), ('docs/CAPABILITIES.md', 'Verified capability')]:
-        target = migration.checked_path(repo, path)
-        old = writes.get(path, read_doc(target, '# ' + Path(path).stem + '\n'))
+    # D-90 (v0.1-475): no CONTEXT, TODO, docs index or logbook write. An existing CAPABILITIES.md still lists the
+    # verified capability; the tracker's closing note records the promotion; the project doc's block shows it.
+    capabilities = 'docs/CAPABILITIES.md'
+    if (repo / capabilities).is_file():
         marker = '[' + (tracker['id'] or name) + ':'
-        for active in ('Active implementation', 'Implementation queue', 'Implementation trackers'):
-            old = drop_section_line(old, active, marker)
-        writes[path] = upsert_section(old, heading, marker, '- ' + link + ' — implemented, tested and promoted.')
-    log = 'docs/orkest/LOGBOOK.md'
-    old = writes.get(log, read_doc(repo / log, '# Logbook\n'))
-    writes[log] = old.rstrip() + '\n\n## ' + datetime.date.today().isoformat() + ' — Promote ' + name + '\n\n' + (
-        '### Accomplished\n\n- Archived the evidenced tracker after fresh tests and final audit.\n'
-        '- Boxes: ' + str(gates['earned']) + ' earned by the helper, ' + str(gates['adopted']) +
-        ' adopted (shipped before the helper, accepted by a person).\n\n'
-        '### Decisions\n\n- The person-invoked default run authorized this promotion.\n\n'
-        '### Blockers\n\n- No remaining promotion gate.\n\n'
-        '### Next\n\n- Review the promotion commit and reference when needed.\n')
-    writes[log] = follow_newlines(old, writes[log])
-    writes.update(rotated_logbook(repo, log, writes[log]))
+        old = writes.get(capabilities, read_doc(migration.checked_path(repo, capabilities), '# CAPABILITIES\n'))
+        writes[capabilities] = upsert_section(old, 'Verified capability', marker,
+                                              '- ' + link + ' — implemented, tested and promoted.')
+    writes[destination] = with_closing_note(writes.get(destination, (repo / source).read_text(encoding='utf-8')),
+        tracker_note('Promoted', dict(
+            accomplished=['Archived the evidenced tracker after fresh tests and final audit.',
+                          'Boxes: ' + str(gates['earned']) + ' earned by the helper, ' + str(gates['adopted']) +
+                          ' adopted (shipped before the helper, accepted by a person).'],
+            decisions=['The person-invoked default run authorized this promotion.'])))
     roadmap = promotion_roadmap(repo, source)
     if roadmap:
         writes[roadmap['path']] = roadmap['text']  # the promotion commits the refreshed board with it
@@ -3481,8 +3670,8 @@ def final_step(repo, options, state, state_file, tracker):
             else:
                 migration.atomic_write(repo / path, content)
         raise
-    required = [destination, gates['reference'], 'docs/CONTEXT.md', 'docs/TODO.md',
-                'docs/README.md', 'docs/CAPABILITIES.md', log, audit_path]
+    required = [destination, gates['reference'], audit_path] + (
+        [capabilities] if capabilities in writes else [])
     result = bounded([sys.executable, '-X', 'utf8', str(BIN / 'workflow-git.py'), 'check-complete',
         '--repo', str(repo), '--commit', commit, '--paths', *scope, '--required', *required,
         '--ticket', tracker['id'] or source, '--tracker', destination],
@@ -3606,7 +3795,7 @@ def record_metric(args, started, code, result):
 
 
 def owned_paths(state, tracker_path):
-    owned = {tracker_path, 'docs/orkest/LOGBOOK.md', 'docs/CONTEXT.md', 'docs/TODO.md'} if tracker_path else set()
+    owned = {tracker_path} if tracker_path else set()
     for record in (state.get('phases') or {}).values():
         owned.update(record.get('paths', []))
     return owned
@@ -3799,7 +3988,7 @@ def build_parser():
     parser.add_argument('command', choices=['inspect', 'start', 'release', 'bootstrap', 'plan', 'verify', 'checkpoint', 'next',
                                           'qa-pass', 'logbook', 'commit-phase', 'commit-run', 'audit', 'promote', 'doctor', 'budget', 'simple', 'recover-lock',
                                           'gate', 'preflight', 'dirty-report', 'report', 'tiers', 'pinscan', 'metrics', 'adopt', 'project',
-                                          'family', 'roadmap', 'requests', 'status', 'close'])
+                                          'family', 'roadmap', 'fold', 'requests', 'status', 'close'])
     parser.add_argument('query', nargs='*')
     parser.add_argument('--repo', default='.')
     parser.add_argument('--summary', action='store_true', help='short inspect/start output (default is the full document)')
@@ -3811,7 +4000,9 @@ def build_parser():
                         'qa-pass', 'logbook', 'commit-phase', 'audit', 'promote'])
     parser.add_argument('--lane', choices=['interactive', 'unattended'], default='interactive')
     parser.add_argument('--own-branch')
-    parser.add_argument('--goal', help='start/bootstrap, unattended lane: the committed goal file the tracker comes from')
+    parser.add_argument('--goal', help='start/bootstrap, unattended lane: the committed goal file the tracker comes from '
+                        '(scripted use; a run started from a ticket takes its description: ORKEST_TICKET, '
+                        'ORKEST_TICKET_FILE)')
     parser.add_argument('--session')
     parser.add_argument('--name')
     parser.add_argument('--tenant', help='project create: Orkest tenant id')
@@ -3855,7 +4046,8 @@ def build_parser():
     parser.add_argument('--strict', action='store_true', help='gate: passed>0 and skips within budget')
     parser.add_argument('--live', action='store_true', help='gate list: only running or unacknowledged')
     parser.add_argument('--closing-reports', help='family: closing reports, an object keyed by session or a list')
-    parser.add_argument('--roadmap-path', help='roadmap: the roadmap file (default docs/ROADMAP.md)')
+    parser.add_argument('--roadmap-path', help='roadmap: the project doc (default docs/PROJECT.md, else an existing '
+                        'docs/ROADMAP.md)')
     parser.add_argument('--create', action='store_true', help='roadmap: create the file when it is missing')
     parser.add_argument('--parent-session', help='start/bootstrap: the session that started this one (family tree)')
     parser.add_argument('--root', help='family: report only this session and its descendants')
@@ -3961,6 +4153,8 @@ def main(argv=None):
             result = family_report(migration.repository(args.repo), vars(args))
         elif args.command == 'roadmap':
             result = roadmap_command(migration.repository(args.repo), vars(args))
+        elif args.command == 'fold':
+            result = fold_command(migration.repository(args.repo), vars(args))
         elif args.command == 'requests':
             import orkest_board
             result = orkest_board.process(sys.modules[__name__], migration.repository(args.repo), vars(args))

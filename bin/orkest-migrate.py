@@ -11,6 +11,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I drops the script directory
@@ -561,13 +562,23 @@ def journal_path(root):
     return Path(git(root, 'rev-parse', '--absolute-git-dir')) / 'orkest-migration.json'
 
 
+REPLACE_ATTEMPTS = 8  # Windows refuses a replace while a reader holds the target open; it clears in milliseconds
+
+
 def atomic_write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=str(path.parent), prefix='.orkest-', delete=False) as handle:
         temporary = Path(handle.name)
         handle.write(data)
     try:
-        os.replace(str(temporary), str(path))
+        for attempt in range(REPLACE_ATTEMPTS):
+            try:
+                os.replace(str(temporary), str(path))
+                return
+            except PermissionError:
+                if attempt == REPLACE_ATTEMPTS - 1:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
     finally:
         temporary.unlink(missing_ok=True)
 
