@@ -61,6 +61,7 @@ as a parts library; the game lives in `game/`. Plan: [research/openworld-plan-v2
 | [BACKLOG.md](BACKLOG.md) | Non-blocking ideas and deferred work |
 | [LOGBOOK.md](LOGBOOK.md) | Append-only session history |
 | [DOCS-PROTOCOL.md](DOCS-PROTOCOL.md) | Documentation rules |
+| [reference/upstream-sync.md](reference/upstream-sync.md) | Working as a fork of God's Eye View: checking and merging upstream |
 
 ## Active implementation
 

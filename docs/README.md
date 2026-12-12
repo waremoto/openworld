@@ -7,6 +7,7 @@ Start with [CONTEXT](CONTEXT.md): state, decisions and current sprint.
 | [TODO](TODO.md) | Current sprint |
 | [BACKLOG](BACKLOG.md) | Deferred work |
 | [Design references](reference/design/README.md) | Operator mockups: style tile and Gauntlet screens |
+| [Upstream sync](reference/upstream-sync.md) | How we work as a fork of God's Eye View: `npm run upstream`, what to read, how to merge |
 | [Protocol](DOCS-PROTOCOL.md) | Canonical methodology pointer and local rules |
 | [LOGBOOK](orkest/LOGBOOK.md) | Append-only four-section session history |
 | [ORK template](orkest/ORK.template.md) | Grounded feature tracker scaffold |

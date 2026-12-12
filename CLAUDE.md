@@ -11,6 +11,8 @@ Hard rules:
 - No non-commercial GEV dataset ships in `game/`; every clue keeps its licence and attribution.
 - Public cameras only under the rules of plan v2 §8: open-licensed road and landscape stills, never committed to the
   repository. No ALPR, licence-plate or identifiable-people content.
+- Upstream GEV is merged whole, never cherry-picked, squashed or rebased: run `npm run upstream` in `game/`, then follow
+  [docs/reference/upstream-sync.md](docs/reference/upstream-sync.md).
 
 Read [docs/CONTEXT.md](docs/CONTEXT.md) first for current state, locked decisions
 and active work, then [docs/DOCS-PROTOCOL.md](docs/DOCS-PROTOCOL.md). Project rules
