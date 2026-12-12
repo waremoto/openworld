@@ -1,7 +1,7 @@
 # Orkest documentation and execution protocol
 
 Project instructions and settled operator decisions take precedence. This is the
-canonical ten-rule protocol for the single `/orkest` skill. The mapping below
+canonical ten-rule protocol for the single `/ork` skill. The mapping below
 keeps historical rule references meaningful during the transition.
 
 ## Rule 1 — State, decisions and history
@@ -49,7 +49,7 @@ three names or lifecycle folders. Allocate monotonically; never reset the counte
 or infer an ID from an issue/board. Done trackers go to `done/`; planned and
 parked trackers remain distinct and never auto-resume. Prefer at most five live
 trackers; park the overflow deliberately. Keep the continuation prompt, Open
-Questions, architecture, current state, bugs, tests, phase/model/effort table,
+Questions, architecture, current state, bugs, tests, phase/tier/effort table,
 evidenced checklist, exact key files and design rationale current. At most three
 grounded questions; resolve ordinary defaults, leave genuine human/deferred
 dependencies explicit. Human boxes require actual operator evidence.
@@ -152,7 +152,7 @@ for a person, never deletion proof. Keep unmerged/young/in-use branches.
 
 ## Rule 7 — Continue the authorized run
 
-A person invoking default `/orkest` authorizes grounded bootstrap, all runnable
+A person invoking default `/ork` authorizes grounded bootstrap, all runnable
 phases, QA, phase notes, final audit and committed promotion. Continue after green
 tests and phase boundaries. Only explicit limits or the real stop set halt:
 a build/test failure surviving one fix, unsatisfied policy/review escalation,

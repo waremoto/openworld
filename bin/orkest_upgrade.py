@@ -45,8 +45,13 @@ def read(root, name, runtime, default=None):
     return json.loads(path.read_text(encoding='utf-8-sig')) if path.is_file() else default
 
 
+def suite_skill(registry):
+    """The one skill a release installs: `ork` since v0.1-476 (D-91), `orkest` before."""
+    return registry.get('suite_skill') or 'orkest'
+
+
 def native_sources(registry):
-    return {'harness-registry.json', registry['authoring'] + '/orkest/SKILL.md',
+    return {'harness-registry.json', registry['authoring'] + '/' + suite_skill(registry) + '/SKILL.md',
             '.claude/settings.example.json', '.codex/hooks.example.json', '.grok/hooks.example.json',
             *('bin/orkest-' + name + suffix for name in ('startup', 'hooks') for suffix in ('.py', '.ps1', '.sh'))}
 
@@ -250,13 +255,16 @@ def inspect(repo, template, options, runtime):
                 roots.append(root)
     if not native_acceptance(template, manifest, registry, runtime):
         return report('native-acceptance-required', reason='All three native startup/discovery checks must pass before live cutover')
-    canonical_root = registry['authoring'] + '/orkest'
+    suite = suite_skill(registry)
+    if not re.fullmatch(r'[a-z][a-z0-9-]*', suite) or suite in manifest.get('legacy_skills', {}):
+        raise ValueError('The suite skill needs a plain name that is not a retired one')
+    canonical_root = registry['authoring'] + '/' + suite
     canonical = files(template, canonical_root, runtime)
     if canonical_root + '/SKILL.md' not in canonical:
         raise ValueError('The single canonical skill is absent')
     aliases = registry.get('aliases', [])
     if not isinstance(aliases, list) or any(not isinstance(a, str) or not re.fullmatch(r'[a-z][a-z0-9-]*', a)
-                                            or a == 'orkest' or a in manifest.get('legacy_skills', {}) for a in aliases):
+                                            or a == suite or a in manifest.get('legacy_skills', {}) for a in aliases):
         raise ValueError('Registry aliases must be short unique names that are neither the suite skill nor a retired skill')
     for alias in aliases:
         alias_root = registry['authoring'] + '/' + alias
@@ -586,9 +594,11 @@ def lifecycle_plan(repo, template, runtime, overwrite=False):
         else:
             add(name, 'keep', digest(current), digest(data), 'local edit preserved')
     for root in facts['retire_roots']:
-        for name in sorted(facts['manifest'].get('legacy_skills', {})):
+        for name, approved in sorted(facts['manifest'].get('legacy_skills', {}).items()):
             for path, data in sorted(files(repo, root + '/' + name, runtime).items()):
-                add(path, 'remove', digest(data), None, 'retired skill')
+                shipped = digest(data) in approved.get(path[len(root + '/' + name) + 1:], [])
+                add(path, 'remove', digest(data), None, 'retired skill' if shipped else
+                    'retired skill; not the shipped text, a copy stays in the upgrade backups')
     for name, data in sorted(hook_plans(repo, template, facts['manifest'], runtime).items()):
         current = (repo / name).read_bytes() if (repo / name).is_file() else None
         add(name, 'change' if current is not None else 'add', digest(current), digest(data), 'hook wiring')
@@ -749,7 +759,7 @@ def apply_stages(repo, template, options, runtime, facts, session):
     owned_path = metadata_path(repo, 'upgrade/owned.json', runtime)
     owned = runtime.read_json(owned_path, {})
     count = 0
-    retired_custom = []
+    retired_custom = journal.setdefault('retired_customized', [])  # kept across an interrupted Update
 
     def save():
         runtime.save_json(journal_path, journal)
@@ -839,16 +849,21 @@ def apply_stages(repo, template, options, runtime, facts, session):
     # Customized legacy directories stay entirely intact, including owned siblings.
     for root in facts['retire_roots']:
         for name, approved in sorted(facts['manifest'].get('legacy_skills', {}).items()):
-            if name == 'orkest' or not re.fullmatch(r'[a-z][a-z0-9-]*', name):
+            if name == suite_skill(read(template, 'harness-registry.json', runtime, {})) or not re.fullmatch(r'[a-z][a-z0-9-]*', name):
                 raise ValueError('Unsafe retired skill name')
             prefix = root + '/' + name
             existing = files(repo, prefix, runtime)
             unknown = [path for path, data in existing.items() if digest(data) not in approved.get(path[len(prefix) + 1:], [])
                        or path in dirty or (path not in tracked and owned.get(path) != digest(data))]
             if unknown:
-                # The superseded skill is replaced by /orkest. Its bytes go to the transaction's image store
+                # The superseded skill is replaced by /ork. Its bytes go to the transaction's image store
                 # (recoverable by hash), and committed ones also stay in Git history; the Update does not stop.
-                retired_custom.append(dict(path=prefix, files=unknown))
+                entry = next((item for item in retired_custom if item['path'] == prefix), None)
+                if entry is None:
+                    entry = dict(path=prefix, files=[], backups={})
+                    retired_custom.append(entry)
+                entry['backups'].update({path: digest(existing[path]) for path in unknown})
+                entry['files'] = sorted(entry['backups'])
             for path in sorted(existing):
                 mutate('retire', path, None, [digest(existing[path])], keep_dirty=path in unknown)
             for op in journal['operations']:

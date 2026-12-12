@@ -32,8 +32,8 @@ ones move to `docs/archive/decisions.md`). Trackers in `docs/orkest/<topic>.imp.
 started from. Optional notes in `docs/reference/` and `docs/research/`. The board holds the queue, git and each
 tracker's notes hold the history: there is no TODO, BACKLOG, LOGBOOK or handoff file to keep.
 
-The only suite entry is `/orkest [description]` (short alias `/ork`): match or create a grounded live tracker, plan,
-TDD, commit each evidenced box, QA and continue through committed promotion. `/orkest doctor` is its read-only
+The only suite entry is `/ork [description]`: match or create a grounded live tracker, plan,
+TDD, commit each evidenced box, QA and continue through committed promotion. `/ork doctor` is its read-only
 hygiene subcommand; explicit `--fix` applies only its proven safe set. Read the canonical skill's PROTOCOL, WORKFLOW
 and OPERATIONS; locate authoring and projection roots in harness-registry.json.
 

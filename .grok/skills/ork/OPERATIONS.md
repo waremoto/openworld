@@ -203,8 +203,8 @@ person-requested force can override a soft procedure gate with a logbook warning
 never project policy, recursion, AFK, writer or permission limits.
 
 Execute ordered steps using argument vectors/available tools; no evaluation of
-untrusted prose. Fanout is read-only unless isolated editing worktrees are
-explicitly authorized; preserve per-task results and report failures. Synthesis
+untrusted prose. Parallel workers edit only files no other worker
+owns; preserve per-task results and report failures. Synthesis
 must distinguish actual source observations and inference. A decide step emits
 exactly one fenced verdict with option ratify/defer/reject/escalate, confidence
 0..1, rationale, override_hint, execute_safe boolean and typed follow_up entries.
@@ -241,5 +241,5 @@ executed/skipped/failed actions, verification, budgets and remaining decisions.
 | handoff, roadmap | This document's explicit operations |
 | record-procedure, run-procedure | This document's portable procedure lifecycle |
 
-This table is a historical mapping, not command aliases. `/orkest` remains the
+This table is a historical mapping, not command aliases. `/ork` is the
 only installed skill; these procedures are selected from the person's request.

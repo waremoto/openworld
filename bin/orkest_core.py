@@ -3,6 +3,8 @@ import copy
 import fnmatch
 import json
 import re
+import shutil
+import sys
 from pathlib import PurePosixPath
 
 # Legacy ids are ORK- and six digits. A project that declares a key in KEY_FILE mints
@@ -22,6 +24,12 @@ WRITE_CAPABILITY = 'imp-layout-v1'
 # Optional per-project branch layout: {"schema": 1, "integration": "develop", "also": ["codex/*"]}.
 BRANCH_FILE = '.orkest/branches.json'
 BRANCH_KEYS = ('schema', 'integration', 'also')
+
+
+def python_name():
+    """The Python a printed command should name: a Linux container often has `python3` and no `python`."""
+    found = next((name for name in ('python', 'python3') if shutil.which(name)), None) or sys.executable or 'python3'
+    return '"' + found + '"' if ' ' in found else found  # PowerShell does not run a quoted path, so quote only a space
 
 
 def parse_branch_policy(text):

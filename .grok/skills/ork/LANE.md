@@ -3,7 +3,7 @@
 Read this card, the project's own instructions and your tracker. That is all an unattended run needs; the long
 [WORKFLOW.md](WORKFLOW.md) and [PROTOCOL.md](PROTOCOL.md) are for people and long interactive sessions.
 
-`H` below is `python -X utf8 bin/orkest.py --repo <root>`. Every call takes `--lane unattended`; name your branch
+`H` below is `python -X utf8 bin/orkest.py --repo <root>`; say `python3` where `python` is missing (Linux containers). Every call takes `--lane unattended`; name your branch
 with `--own-branch <branch>` unless the runner set `ORKEST_RUN_BRANCH`. Run each `next_command` the helper hands
 back; do not invent steps.
 
@@ -32,6 +32,12 @@ If `next` answers `parallel`, its phases own disjoint files: give each to its ow
 (`H next --phase N --lane unattended`, then the box steps above for that phase only, until it answers
 `parallel-done`). Wait for all of them; the `join`
 phase runs after.
+
+**Staffing.** `plan` and `next` answer `staffing`: a phase `by: builder` goes to a subagent with the named `model`
+(`tier-high`, `tier-med`, `tier-low`); at `qa-pass` and the final audit a fresh one on high gets the diff and the "Done
+when" list, never your conclusion. Without a tool to start subagents, add `--subagents off` to `start`, do it all
+yourself and say so in your closing note. If the tool refuses a call or a model name, do that part yourself, say so and go
+on.
 
 ## 3. Gate
 

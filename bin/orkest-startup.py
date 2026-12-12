@@ -49,12 +49,13 @@ def finished_line(root):
         common = common if common.is_absolute() else Path(root) / common
         if os.path.normcase(str(git_dir.resolve())) != os.path.normcase(str(common.resolve())):
             return None  # a linked worktree: cleanup is run from the main checkout
+        import orkest_core
         count = orkest_forks.finished_waiting(root)
     except (OSError, ValueError, IndexError, ImportError):
         return None
     if not count:
         return None
-    return '%d finished worktree(s) waiting: python bin/orkest.py doctor git --fix' % count
+    return '%d finished worktree(s) waiting: %s bin/orkest.py doctor git --fix' % (count, orkest_core.python_name())
 
 
 LIFECYCLE = ('status', 'plan', 'apply')

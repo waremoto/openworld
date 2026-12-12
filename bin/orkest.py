@@ -1,4 +1,4 @@
-"""Deterministic helpers for the single /orkest agent workflow."""
+"""Deterministic helpers for the single /ork agent workflow."""
 import argparse
 import datetime
 import hashlib
@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I drops the 
 from orkest_core import (BRANCH_FILE, ID, KEY_FILE, WRITE_CAPABILITY, allocate_id, branch_allowed, detect_layout,
                          fence_step, id_number, next_action, parse_branch_policy, parse_tracker, phase_section, read_key, resolve_target, tracker_filename, tracker_key,
                          tracker_layout, tracker_stem, tracker_suffix, upsert_section, drop_section_line,
-                         merge_repeated_sections)
+                         merge_repeated_sections,
+                         python_name)
 
 BIN = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location('orkest_migration_runtime', BIN / 'orkest-migrate.py')
@@ -318,8 +319,8 @@ def ticket_draft(goal, name):
             '## Current State\n\nPlan-only. No implementation or test result is claimed by this draft.\n\n'
             '## Known Bugs\n\n_(none yet)_\n\n'
             '## What Needs Testing\n\nEach box below, as the ticket\'s Done-when list states it.\n\n'
-            '## Implementation Status\n\n| Phase | State | Model | Effort | Description |\n|---|---|---|---|---|\n'
-            '| ORK-PENDING.1 | [ ] not started | Opus | high | ' + goal['title'].replace('|', '/') + ' |\n\n'
+            '## Implementation Status\n\n| Phase | State | Tier | Effort | Description |\n|---|---|---|---|---|\n'
+            '| ORK-PENDING.1 | [ ] not started | med | high | ' + goal['title'].replace('|', '/') + ' |\n\n'
             '## Checklist\n\n### Phase 1 — ' + goal['title'] + '\n\n> verify: unit\n> requires:\n>   skip_budget: 0\n\n' +
             ''.join('- [ ] ORK-PENDING.1.%d — %s\n' % (index, box) for index, box in enumerate(boxes, 1)) +
             '\n## Key Files Reference\n\n| File | Role |\n|---|---|\n| (the plan names them) | |\n\n'
@@ -390,7 +391,7 @@ def session_flag(options, session):
 
 def helper_command(repo):
     """The helper's own command line prefix, as `next_command` spells it."""
-    return 'python -X utf8 ' + str(Path(__file__).resolve()) + ' --repo ' + str(migration.repository(repo))
+    return python_name() + ' -X utf8 ' + str(Path(__file__).resolve()) + ' --repo ' + str(migration.repository(repo))
 
 
 def goal_pointer(repo, options):
@@ -1549,7 +1550,7 @@ def start(repo, query='', options=None):
                                                     not result['consumer_readiness']['ready']):
             if not target or target['id'] is not None:
                 reason = ('Pending migration only permits existing legacy work. The migration needs a clean '
-                          'tree: commit or move aside local changes, or run `python bin/orkest-migrate.py '
+                          'tree: commit or move aside local changes, or run `' + python_name() + ' bin/orkest-migrate.py '
                           '--repo <root> --apply` in a clean checkout or worktree of this branch as its own '
                           'commit, then start the new work')
                 if result.get('aside_error'):
@@ -1589,7 +1590,8 @@ def start(repo, query='', options=None):
             release(repo, dict(options, session=session))
             raise
     saved_options = {key: options.get(key) for key in
-                     ('no_commit', 'no_promote', 'stop_at', 'own_branch', 'goal', 'goal_sha256')}
+                     ('no_commit', 'no_promote', 'stop_at', 'own_branch', 'goal', 'goal_sha256',
+                      'staffing', 'subagents')}
     saved_options.update(lane=lane(options), person_invoked=lane(options) == 'interactive', default_run=True)
     state = dict(schema=1, session=session, target=target['path'] if target else None,
                  query=query, branch=result['branch'], base=git(repo, 'rev-parse', 'HEAD'),
@@ -1599,7 +1601,9 @@ def start(repo, query='', options=None):
                  unstaged_diff_hash=hashlib.sha256(git(repo, 'diff').encode('utf-8')).hexdigest())
     if budget.get('snapshot'):
         state['budget_snapshot'] = budget['snapshot']
-    saved_options['harness'] = options.get('harness') or ('codex' if os.environ.get('CODEX_SESSION_ID') else None)
+    saved_options['harness'] = options.get('harness') or (
+        'codex' if os.environ.get('CODEX_SESSION_ID') else 'claude-code' if os.environ.get('CLAUDE_CODE_SESSION_ID') else
+        'grok' if os.environ.get('GROK_SESSION_ID') else None)
     if target:
         key = run_key(target)
         previous = read_json(state_path(repo, key), {})
@@ -1609,6 +1613,9 @@ def start(repo, query='', options=None):
             state['base'] = previous.get('base', state['base'])
         if previous.get('target') == target['path'] and previous.get('goal'):
             state['goal'] = previous['goal']  # H-6: the goal guard's record survives a restarted run
+        if previous.get('target') == target['path'] and not saved_options.get('staffing'):
+            # D-91: `solo` or `team` belongs to the task; whether a session has subagents belongs to the session.
+            saved_options['staffing'] = (previous.get('options') or {}).get('staffing')
         state['facts'].update(previous.get('facts', {}))
         state['facts']['compatibility_verified'] = result['compatibility_verified']
         save_json(state_path(repo, key), state)
@@ -1752,6 +1759,8 @@ def bootstrap(repo, options):
     raw = counter_path.read_text(encoding='utf-8').strip() if counter_path.exists() else '1'
     if not raw.isdigit():
         raise ValueError('Invalid next-id counter')
+    import orkest_staffing
+    draft = orkest_staffing.normalize_tiers(draft)  # D-91: a tier, never a model; refused before a number is taken
     allocation = reserve_tracker_id(repo, int(raw), identities, project_key(repo),
                                     preview=bool(options.get('dry') or saved.get('no_commit')))
     identity = allocation['id']
@@ -2230,6 +2239,60 @@ def promotion_roadmap(repo, promoted):
     return result if result['changed'] else None
 
 
+def staffing_for(repo, text, saved):
+    """D-91: who does this task's phases and on which tier, from the tracker's text and the run's options."""
+    import orkest_staffing
+    path = repo / orkest_staffing.TABLE
+    table, problem = orkest_staffing.load_table(path.read_text(encoding='utf-8') if path.is_file() else None)
+    named = orkest_staffing.phase_tiers(text)
+    tracker = parse_tracker(text, 'docs/orkest/x.imp.md')
+    tiers = {n: named.get(n) for n in tracker['phases'] if not adopted_phase(tracker, n)}
+    tool = saved.get('harness') or ('claude-code' if os.environ.get('CLAUDECODE') or
+                                    os.environ.get('CLAUDE_CODE_SESSION_ID') else None)
+    return orkest_staffing.staff(
+        tiers, {n for n in tiers if PARALLEL.search(phase_section(text, n) or '')},
+        orkest_staffing.mode_of(text, saved.get('staffing')), table, tool, saved.get('lane') == 'unattended',
+        dict(os.environ, **({'ORKEST_SUBAGENTS': saved['subagents']} if saved.get('subagents') else {})), problem)
+
+
+def staffed_text(repo, text, saved, session):
+    """(text with its Staffing line, staffing or None). Each fallback is logged; staffing never fails a plan."""
+    import orkest_prep
+    import orkest_staffing
+    try:
+        staffing = staffing_for(repo, text, saved)
+        text = orkest_staffing.with_line(text, orkest_staffing.staffing_line(staffing))
+    except Exception as error:
+        staffing = dict(mode='solo', fallbacks=['staffing could not be decided (' + str(error) + '), so one worker'])
+    for reason in staffing['fallbacks']:
+        orkest_prep.append_metric(metadata(repo), dict(
+            ts=datetime.datetime.now(datetime.timezone.utc).isoformat(), event='staffing-fallback', session=session,
+            harness=saved.get('harness'), reason=reason))
+    return text, staffing
+
+
+def next_staffing(repo, tracker, saved, result):
+    """What `next` says about staffing: the phase's worker for a build step, the auditor at QA and the final audit."""
+    try:
+        staffing = staffing_for(repo, (repo / tracker['path']).read_text(encoding='utf-8'), saved)
+    except Exception:
+        return result
+    view = dict(mode=staffing['mode'])
+    if result.get('action') in ('qa-pass', 'audit'):
+        view['auditor'] = staffing['auditor']
+    elif result.get('parallel'):
+        view['phases'] = {n: staffing['phases'][n] for n in result['parallel']['phases'] if n in staffing['phases']}
+        if not any(row['by'] == 'builder' for row in view['phases'].values()):
+            result = {key: value for key, value in result.items() if key != 'parallel'}  # one worker: no hand-out
+    elif result.get('phase') in staffing['phases']:
+        view['phase'] = staffing['phases'][result['phase']]
+    else:
+        return result
+    if staffing['fallbacks']:
+        view['fallbacks'] = staffing['fallbacks']
+    return dict(result, staffing=view)
+
+
 def plan_path(repo, name, tracker, saved):
     """Refuse a plan path that is not an exact source file of this run (shared by the phase and goal plans)."""
     migration.checked_path(repo, name)
@@ -2288,7 +2351,8 @@ def lean_plan(repo, options, state, state_file, tracker, active):
     if tracker['path'] in dirty:
         raise ValueError('Plan would mix existing tracker edits; establish their ownership first')
     base = (phases.get(numbers[0]) or {}).get('base') or git(repo, 'rev-parse', 'HEAD')
-    text = (old.rstrip() + '\n\n## Plan — all\n\n' + draft + '\n\nOne plan for the whole goal (lean tier). Exact owned '
+    staffed, staffing = staffed_text(repo, old, saved, state['session'])
+    text = (staffed.rstrip() + '\n\n## Plan — all\n\n' + draft + '\n\nOne plan for the whole goal (lean tier). Exact owned '
             'files:\n\n' + ''.join('- Phase ' + number + (' (goal boundary)' if number == numbers[-1] else '') + ': ' +
                                    ', '.join('`' + name + '`' for name in sorted(own[number])) + '\n' for number in numbers))
     migration.atomic_write(repo / tracker['path'], text.encode('utf-8'))
@@ -2309,7 +2373,7 @@ def lean_plan(repo, options, state, state_file, tracker, active):
     stamp_tracker(phases, text)
     save_json(state_file, state)
     return dict(action='tdd', committed=bool(commit), commit=commit, phases=numbers,
-                preview=bool(saved.get('no_commit')))
+                preview=bool(saved.get('no_commit')), staffing=staffing)
 
 
 def run_step(repo, options):
@@ -2331,6 +2395,8 @@ def run_step(repo, options):
         raise ValueError('Execution lane changed; restart through preflight')
     preflight(repo, tracker, saved)
     check_closed(repo, tracker, saved)
+    if options['command'] in ('plan', 'next') and options.get('subagents'):
+        saved['subagents'] = options['subagents']  # `plan` saves it with its record; `next` only answers with it
     if options['command'] in ('verify', 'checkpoint', 'promote'):
         goal_guard(repo, tracker, state.get('goal'))
     if state['session'] == session_id(options) and not options.get('dry') and not lock_fields(repo, session_id(options)):
@@ -2382,6 +2448,7 @@ def run_step(repo, options):
             return dict(action='stopped', reason=budget['reason'], budget=budget)
     if options['command'] == 'next':
         result, final = next_step(repo, state, tracker, saved, only=options.get('phase'))
+        result = next_staffing(repo, tracker, saved, result)
         if not final:  # an unplanned phase, or the final gates refused: answered as they are
             return dict(result, budget=budget) if result['action'] == 'plan' else with_budget(result)
         if saved.get('stop_at') == result['action']:
@@ -2441,7 +2508,8 @@ def run_step(repo, options):
         if tracker['path'] in source_dirty:
             raise ValueError('Plan would mix existing tracker edits; establish their ownership first')
         base = phases.get(phase, {}).get('base', git(repo, 'rev-parse', 'HEAD'))
-        text = old.rstrip() + '\n\n## Plan — ' + phase + '\n\n' + draft + '\n\nExact owned files: ' + ', '.join('`' + p + '`' for p in paths) + '.\n'
+        staffed, staffing = staffed_text(repo, old, saved, state['session'])
+        text = staffed.rstrip() + '\n\n## Plan — ' + phase + '\n\n' + draft + '\n\nExact owned files: ' + ', '.join('`' + p + '`' for p in paths) + '.\n'
         migration.atomic_write(repo / tracker['path'], text.encode('utf-8'))
         commit = None if saved.get('no_commit') else scoped_commit(repo, saved,
             'docs(orkest): plan ' + active['key'] + '.' + phase, [tracker['path']], state['session'])
@@ -2452,7 +2520,8 @@ def run_step(repo, options):
             phases[phase]['replan_dirty'] = kept
         stamp_tracker(phases, text)
         save_json(state_file, state)
-        return with_budget(dict(action='tdd', committed=bool(commit), commit=commit, preview=bool(saved.get('no_commit'))))
+        return with_budget(dict(action='tdd', committed=bool(commit), commit=commit,
+                                preview=bool(saved.get('no_commit')), staffing=staffing))
     record = phases.get(phase)
     if not record and options['command'] in ('audit', 'promote') and adopted_phase(tracker, phase):
         # Tracker-level steps: an adopted phase has no plan record by design; final_gates still decides.
@@ -4070,6 +4139,10 @@ def build_parser():
     parser.add_argument('--fix', action='store_true')
     parser.add_argument('--confirm-inactive', action='store_true')
     parser.add_argument('--template')
+    parser.add_argument('--subagents', choices=['on', 'off'],
+                        help='start, plan, next: `off` when you have no tool to start a subagent; the run then has one worker')
+    parser.add_argument('--staffing', choices=['auto', 'solo', 'team'],
+                        help='start: who does the work (D-91); same as a last word after a ticket: start MM-215 solo')
     parser.add_argument('--harness', choices=['claude-code', 'codex', 'grok'])
     parser.add_argument('--session-report')
     parser.add_argument('--native-doctor-report')
@@ -4098,6 +4171,11 @@ def main(argv=None):
         argv, gate_command = argv[:split], argv[split + 1:]
     args = parser.parse_args(argv)
     args.gate_command = gate_command
+    if args.command in ('start', 'inspect'):
+        # `/ork MM-215 solo`: a staffing word right after one ticket or tracker id, never the end of a description.
+        words = ' '.join(args.query).split()
+        if len(words) == 2 and re.fullmatch(r'[A-Za-z][A-Za-z0-9]*-\d+', words[0]) and words[1].lower() in ('auto', 'solo', 'team'):
+            args.query, args.staffing = words[:1], words[1].lower()
     if args.command == 'project':
         return project_create_command(args)
     started_clock = time.time()

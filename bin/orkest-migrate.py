@@ -15,7 +15,7 @@ import time
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I drops the script directory
-from orkest_core import (ID, KEY_FILE, allocate_id, id_number, parse_tracker, read_key, tracker_filename, tracker_key,
+from orkest_core import (ID, KEY_FILE, allocate_id, id_number, parse_tracker, python_name, read_key, tracker_filename, tracker_key,
                          tracker_stem, tracker_suffix)
 
 
@@ -310,7 +310,7 @@ def recover_lock(root, lock, info, reason):
                idle_minutes=int(info['idle'] / 60), lock=lock.name)
 
 
-RECOVER_HINT = 'python bin/orkest.py --repo . recover-lock --confirm-inactive'
+RECOVER_HINT = python_name() + ' bin/orkest.py --repo . recover-lock --confirm-inactive'
 
 
 def holder_text(info):
@@ -493,7 +493,7 @@ def build_plan(repo, session=None):
         upgrade = json.loads(upgrade_path.read_text(encoding='utf-8-sig'))
         projections = [registry['authoring']] + [p for h in registry['harnesses'] for p in h['roots']]
         for projection in dict.fromkeys(projections):
-            destination = projection + '/orkest/SKILL.md'
+            destination = projection + '/' + (registry.get('suite_skill') or 'orkest') + '/SKILL.md'
             if not checked_path(root, destination).is_file():
                 continue
             for retired in upgrade.get('legacy_skills', {}):

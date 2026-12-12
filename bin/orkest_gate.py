@@ -19,6 +19,9 @@ import uuid
 from pathlib import Path
 
 BIN = Path(__file__).resolve().parent
+sys.path.insert(0, str(BIN))  # python -I and PYTHONSAFEPATH drop the script directory
+from orkest_core import python_name  # noqa: E402
+
 HEARTBEAT_S = 5
 LOST_AFTER_S = 15
 DEFAULT_DEADLINE_S = 1800
@@ -671,7 +674,7 @@ def resolve(root, ident):
 def row(repo, rundir, runtime):
     meta = load(rundir / 'run.json') or {}
     verdict = reconcile(repo, rundir, runtime)
-    command = 'python -X utf8 %s --repo %s gate wait %s' % (Path(BIN / 'orkest.py').as_posix(),
+    command = python_name() + ' -X utf8 %s --repo %s gate wait %s' % (Path(BIN / 'orkest.py').as_posix(),
                                                               Path(repo).as_posix(), rundir.name)
     entry = dict(id=rundir.name, name=meta.get('name'), state='final' if verdict else 'running',
                  started=meta.get('started'), session=meta.get('session'), deadline_s=meta.get('deadline_s'),
@@ -923,7 +926,7 @@ def handoff_markdown(repo, runtime):
     if fields:
         lines.append('- Run lock: session %s, target %s, host %s, heartbeat %s' % (
             fields.get('session', '?'), fields.get('target', '?'), fields.get('host', '?'), fields.get('heartbeat', '?')))
-    base = 'python -X utf8 %s --repo %s' % (Path(BIN / 'orkest.py').as_posix(), Path(repo).as_posix())
+    base = python_name() + ' -X utf8 %s --repo %s' % (Path(BIN / 'orkest.py').as_posix(), Path(repo).as_posix())
     for entry in listing(repo, runtime, live_only=True):
         if entry['state'] == 'running':
             lines.append('- gate %s (%s) RUNNING since %s, deadline %ss, log %s' % (

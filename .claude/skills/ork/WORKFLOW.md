@@ -1,6 +1,6 @@
 # Internal Orkest workflow
 
-These are procedures inside `/orkest`, not additional skills or slash commands.
+These are procedures inside `/ork`, not additional skills or slash commands.
 Use the project's canonical state/decisions and hard rules. Do not count external
 board/session status as evidence or import external product code/assets.
 
@@ -106,7 +106,7 @@ explicit acceptance, never for new work and never a way to skip verification.
 When resolution says bootstrap, ground the design in real code and docs. Use
 available planning/review agents in parallel where useful; otherwise work inline.
 Draft 1–6 composable phases, with the first a small testable slice. Name exact
-files, acceptance tests, dependencies, Model/Effort and behavioral verify tiers.
+files, acceptance tests, dependencies, Tier (high, med or low, never a model), Effort and behavioral verify tiers.
 Use the installed ORK template and at most three Open Questions. Honor settled
 operator decisions. Resolve ordinary choices from source-supported defaults;
 defer genuinely expensive ambiguous choices with their dependencies. Ask only
@@ -127,7 +127,7 @@ from `/orkest/ticket.md` or the file `ORKEST_TICKET_FILE` names (outside the
 checkout). One phase, one box per item, and `## Acceptance (ticket)` with the
 description's hash; `--goal <file>` stays for scripted use.
 No-commit remains a preview. Then **continue immediately into implementation**;
-there is no bootstrap-only default in `/orkest`.
+there is no bootstrap-only default in `/ork`.
 
 ## Per-box loop
 
@@ -192,7 +192,7 @@ receipt carries `reject_reason`. Receipts also record `started_at` and `duration
 
 1. Establish the runnable phase from its dependencies, not checklist order alone.
    Capture the phase-base SHA before its first plan/source checkpoint. Read its
-   Model/Effort and verify tier. Preserve unknown/human dependencies unchanged.
+   Tier/Effort and verify tier. Preserve unknown/human dependencies unchanged.
 2. Inventory source-content files. For two or more, obtain a concrete plan using
    available delegation, append it under `## Plan — PHASE`, and commit it before
    source edits. Pure documentation/single-source work records a waiver. Include
@@ -331,7 +331,7 @@ the earlier behaviour, so an Update changes no live run.
   never evidence; promotion still needs every box. A closed tracker shows as Done
   (`done_agent`, `done_override`); an override-closed tracker refuses every start
   and an agent-closed one every unattended start. Reverting the close commit
-  reopens it. (`/orkest close`, the session-family wrap-up, is a different thing.)
+  reopens it. (`/ork close`, the session-family wrap-up, is a different thing.)
 
 ## Runners
 
@@ -406,7 +406,8 @@ question. A genuinely undecidable contract still needs mandatory input.
 Require all required boxes evidenced and committed, no open bugs or author
 do-not-promote marker, an existing truthful reference (shape is machine-checked;
 content remains a review judgment), fresh behavioral receipts and no owned dirt.
-Use an independent auditor when available; otherwise perform the same audit
+Use the fresh auditor of SKILL.md, "Staffing", when subagents are available: it gets the diff and the
+"Done when" list, never your conclusion; otherwise perform the same audit
 inline and state that capability. Failed gates produce a punch list, never a
 proceed-anyway question. Advisory QA does not waive tests or required human gates.
 
@@ -578,7 +579,7 @@ tell finished from abandoned:
 The stamp lives in git's own admin directory for that worktree, so removing the
 worktree removes it.
 
-`/orkest doctor git` (`bin/orkest.py doctor git --repo <root>`) is the git-only
+`/ork doctor git` (`bin/orkest.py doctor git --repo <root>`) is the git-only
 scope: no docs scan, read-only without `--fix`, one batched pass per repository (the repo, every
 submodule's real repository and `.orkest/forks.json` `siblings`, or `--sibling`).
 It measures lanes against the trunk (`--trunk`, `.orkest/forks.json` `trunk`,
