@@ -142,6 +142,13 @@ merge/rebase/push, operate submodules or write outside their worktree. A promote
 preview, if the adopter supports it, is a separate readiness-gated person action,
 uncommitted in its sandbox. It is never dispatched by this skill's scheduler lane.
 
+**Thin read path.** An unattended run reads [LANE.md](LANE.md), the project's
+own instructions and its tracker, and nothing longer: start, box, gate, close.
+WORKFLOW.md and PROTOCOL.md remain the authority; the card is their unattended
+cut. An agent marks its task done only with `close --as agent`, which commits
+`closed: agent` when every box is evidenced and the fresh gate passed, and
+otherwise answers `ask` with the run's commits for a person's manual check.
+
 ## Work in another repository
 
 A box that needs a change inside a submodule or sibling repository uses that

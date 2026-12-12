@@ -275,6 +275,61 @@ person's run already authorizes its bookkeeping; no second apply prompt. Never
 rewrite prior entries. Update CONTEXT first, then tracker status/TODO/index with
 the QA verdict, and commit phase bookkeeping. Continue the next runnable phase.
 
+## Tiers, visible checks, parallel phases and closing
+
+These arrive with v0.1-474. A tracker without the front matter keys below keeps
+the earlier behaviour, so an Update changes no live run.
+
+- **Tier.** Bootstrap records `tier:` in the tracker's front matter: the draft's
+  `lean` or `full`, else `lean` under 25 boxes and `full` from 25. A lean tracker
+  has one plan for the whole goal (`plan --phase all --paths N:file ...`), still
+  one commit per box with its evidence, and one verify, QA pass, logbook entry
+  and bookkeeping commit, at its last phase; an unattended lean run then takes
+  one fresh-clone gate and one `commit-run`. The last phase owns every planned
+  path and is the goal boundary.
+- **Person-visible check.** A phase names one with `> visible: screen <target>`
+  (an accepted green run whose command names the target: a Playwright or other
+  e2e assertion), `> visible: screenshot <image>` or `> visible: transcript
+  <file>` (committed, not empty, changed in the phase). Bootstrap records
+  `surface: ui|cli|none` (the draft's, else detected from the project). QA
+  refuses a phase without a satisfied check when the surface is `ui` or `cli`;
+  with no `surface:` it is an advisory finding.
+- **Parallel phases.** Consecutive phases marked `> parallel: yes`, planned with
+  owned paths that do not overlap and followed by another phase, form a group.
+  `next` then answers `parallel: {phases, join, commands}`. Give each phase to its
+  own subagent running `next --phase N` and that phase's box steps; each commits
+  its own boxes. `verify` and `checkpoint` write the shared run state and tracker
+  under the commit lock, so they may run at the same moment. `next --phase N`
+  answers `parallel-done` when its phase is complete; the coordinator then runs
+  the join phase, where the group's work is integrated and proven. An unattended
+  run uses it the same way: the coordinator holds the run lock and the subagents
+  work under its session.
+- **Ticket.** `ORKEST_TICKET`, set by a runner, is written into the tracker as
+  `ticket:` by `start` (one commit) or `bootstrap`; another ticket refuses the
+  start. Each `tracker.state` the run publishes carries it.
+- **Run channel.** Besides `publish.ndjson`, tracker state goes to the run's
+  channel: `ORKEST_RUN_PUBLISH=file:<path>` (NDJSON) or `off`, else the agency
+  kernel's `publish` endpoint when `ORKEST_AFK_URL` and the run's token are
+  present, as `tracker.state` events (column, stage, closed, receipt, by, at,
+  reason, ticket).
+- **Run branch.** The unattended guard takes the run branch from `--own-branch`
+  or `ORKEST_RUN_BRANCH` first (never `main`, `master`, `develop`, `development`,
+  origin's default or the declared integration branch); only when neither names
+  it does it infer the integration branch and refuse to run on it.
+- **Closing (D-87).** `close --as agent` closes the tracker the agent's own run
+  holds, only when sure: every box evidenced in the run, every phase bookkept,
+  the run's logbook written and a passing fresh-clone gate on HEAD. It commits
+  the tracker alone with `closed: agent`, `closed-by`, `closed-at`,
+  `closed-reason` and `closed-gate`. When not sure it writes nothing and answers
+  `ask` with its reasons and the run's commits (sha and subject): post them as a
+  request for a person's manual check. `close <id> --as override --by <person>
+  [--reason ...]` is a person's act, in the interactive lane only: it commits
+  `closed: override` and lists every unchecked box as waived. An override is
+  never evidence; promotion still needs every box. A closed tracker shows as Done
+  (`done_agent`, `done_override`); an override-closed tracker refuses every start
+  and an agent-closed one every unattended start. Reverting the close commit
+  reopens it. (`/orkest close`, the session-family wrap-up, is a different thing.)
+
 ## Runners
 
 A runner (Orkest's launcher, a Paperclip task, a scheduler) drives `/ork` without a

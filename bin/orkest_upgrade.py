@@ -67,6 +67,10 @@ def native_acceptance(template, manifest, registry, runtime):
         receipts = bundle.get('receipts')
         if not isinstance(receipts, dict) or set(receipts) != names:
             return False
+        # GDE-27: a person may defer one harness's native acceptance (`native-deferred`, with who and why); it pins the
+        # shipped files like any receipt but is evidence of nothing, so at least one harness must have dispatched.
+        if not any(isinstance(r, dict) and r.get('kind') == 'native-hook-dispatch' for r in receipts.values()):
+            return False
         for name in names:
             entry, receipt = entries[name], receipts[name]
             if not isinstance(entry, dict) or not isinstance(receipt, dict):
@@ -78,8 +82,13 @@ def native_acceptance(template, manifest, registry, runtime):
                 return False
             commit = receipt.get('source_commit', '')
             if (not isinstance(commit, str) or not re.fullmatch('[0-9a-f]{40}', commit)
-                    or entry.get('source_commit') != commit or receipt.get('harness') != name
-                    or receipt.get('kind') != 'native-hook-dispatch'
+                    or entry.get('source_commit') != commit or receipt.get('harness') != name):
+                return False
+            if receipt.get('kind') == 'native-deferred':
+                if not all(isinstance(receipt.get(key), str) and receipt[key].strip()
+                           for key in ('deferred_by', 'deferred_reason')):
+                    return False
+            elif (receipt.get('kind') != 'native-hook-dispatch'
                     or receipt.get('exact_wiring') is not True or receipt.get('discovery') is not True
                     or type(receipt.get('startup_exit')) is not int or receipt['startup_exit'] != 0
                     or not isinstance(receipt.get('cli_version'), str) or not receipt['cli_version']
