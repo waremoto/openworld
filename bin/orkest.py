@@ -101,12 +101,12 @@ def state_path(repo, key):
 
 
 def read_json(path, default=None):
-    return json.loads(path.read_text(encoding='utf-8')) if path.is_file() else default
+    return json.loads(migration.read_text(path)) if path.is_file() else default
 
 
 def read_doc(path, default):
     """A living document's exact text (bytes decoded, so CRLF stays CRLF), or `default` when absent."""
-    return path.read_bytes().decode('utf-8') if path.is_file() else default
+    return migration.patiently(path.read_bytes).decode('utf-8') if path.is_file() else default
 
 
 def follow_newlines(prefix, text):
@@ -351,7 +351,7 @@ def goal_guard(repo, tracker, goal=None):
 
     `goal` is the run state's record (path, blob, items), which the run cannot edit through the tracker: with it the
     tracker must still hold exactly the section bootstrap wrote, once. Without it the tracker's record is used."""
-    text = (repo / tracker['path']).read_text(encoding='utf-8')
+    text = migration.read_text(repo / tracker['path'])
     tickets = re.findall(r'(?m)^## Acceptance \(ticket\)[ \t]*\r?$', text)
     if (goal and goal.get('ticket')) or (not goal and tickets):
         # D-90: the ticket's description lives with the runner; the tracker keeps the section bootstrap wrote, once.
@@ -400,6 +400,10 @@ def goal_pointer(repo, options):
     # With no session variable (a container), the pending run is the single run-lock holder's (GDE-25).
     pending = read_session_json(repo, 'pending', session)
     goal = (pending.get('options') or {}).get('goal')
+    ticket = env_ticket()
+    if lock_fields(repo, pending.get('session')).get('target') != '<bootstrap>' or (
+            ticket and goal and goal.startswith(TICKET_GOAL) and goal != TICKET_GOAL + ticket):
+        goal = None  # that start was released or belongs to another ticket; `bootstrap` would refuse
     if goal and goal.startswith(TICKET_GOAL):
         return dict(action='bootstrap', goal=goal, session=pending.get('session'),
                     reason='Bootstrap the tracker from ' + goal + '\'s description (or pass your own grounded draft)',
@@ -410,18 +414,30 @@ def goal_pointer(repo, options):
                     reason='Draft the tracker from ' + goal + ' and bootstrap it',
                     next_command=helper_command(repo) + session_flag(options, pending.get('session')) +
                     ' bootstrap --lane unattended --goal ' + goal + ' --name <NAME> --input-file <draft.md>')
-    ticket = env_ticket()
     if ticket:
+        bound = bound_trackers(repo, ticket)
+        if len(bound) > 1:
+            return dict(action='ask', reason=several_bound(ticket, bound))
+        if bound and bound[0]['errors']:
+            return dict(action='ask', reason=broken_bound(ticket, bound[0]))
+        if layout(repo)['needs_migration']:  # an unattended `start` only refuses here
+            return dict(action='migration-required', reason='This repository still has its old tracker layout; a person '
+                        'runs one attended start (or Update) to migrate it before ' + ticket + ' can run unattended')
         try:
             found = ticket_description_file(repo) and ticket_goal(repo, ticket)
         except (ValueError, OSError, UnicodeDecodeError):
             found = None
         if found:
             branch = current_branch(repo)
+            word = options.get('staffing') or (unfinished_start(repo, ticket).get('options') or {}).get('staffing')
+            word = ' ' + word if word else ''
             return dict(action='bootstrap', goal=found['path'], reason=(
-                'No run yet; ticket ' + ticket + ' has a description with a Done-when list: start from it, and '
-                'bootstrap builds the tracker from it'),
-                next_command=helper_command(repo) + ' start ' + ticket + ' --lane unattended' +
+                ('No run yet; ticket ' + ticket + ' has tracker ' + bound[0]['path'] + ': start resumes it' if bound else
+                 'No run yet; ticket ' + ticket + ' has a description with a Done-when list: start from it, and '
+                 'bootstrap builds the tracker from it') +
+                ('' if word else '. When the request asks for one worker or a team, put `solo` or `team` after the '
+                 'ticket id')),
+                next_command=helper_command(repo) + ' start ' + ticket + word + ' --lane unattended' +
                 ('' if branch == DETACHED else ' --own-branch ' + branch))
     names = sorted((p.name for p in repo.iterdir() if p.is_file() and re.fullmatch(r'(?i)goal[^/\\]*\.md', p.name)),
                    key=lambda n: (n != 'GOAL.md', n.lower()))
@@ -495,7 +511,7 @@ LEAN_BOXES = 25  # H-7: a goal under this many boxes runs lean unless its draft 
 def run_tier(repo, tracker):
     """H-7 (GDE-26): 'lean' or 'full' from the tracker's front matter; a tracker without `tier:` is full."""
     try:
-        text = migration.checked_path(repo, tracker['path']).read_text(encoding='utf-8')
+        text = migration.read_text(migration.checked_path(repo, tracker['path']))
     except (OSError, ValueError):
         return 'full'
     return 'lean' if front_matter(text).get('tier') == 'lean' else 'full'
@@ -559,7 +575,7 @@ def visible_checks(repo, tracker, scope, records):
 
     screen <target>: an accepted green receipt of these phases ran a command naming <target> (an e2e test).
     screenshot|transcript <path>: the file is committed at HEAD, not empty, and changed since the phase's base."""
-    text = (repo / tracker['path']).read_text(encoding='utf-8')
+    text = migration.read_text(repo / tracker['path'])
     head = git(repo, 'rev-parse', 'HEAD')
     receipts = [r for record in records.values() for r in record.get('tests') or []
                 if r.get('accepted') and r.get('expected') == 'green']
@@ -595,7 +611,7 @@ def visible_checks(repo, tracker, scope, records):
 def tracker_closed(repo, tracker):
     """D-87 (GDE-26): 'agent', 'override' or None, from the tracker's front matter `closed:`."""
     try:
-        return front_matter(migration.checked_path(repo, tracker['path']).read_text(encoding='utf-8')).get('closed') or None
+        return front_matter(migration.read_text(migration.checked_path(repo, tracker['path']))).get('closed') or None
     except (OSError, ValueError, KeyError):
         return None
 
@@ -658,7 +674,7 @@ def close_command(repo, query, options):
         if holder:
             raise ValueError('A run holds ' + (tracker['id'] or tracker['path']) + ' (session ' + holder + '); it '
                              'releases first, or a person stops it')
-    text = (repo / tracker['path']).read_text(encoding='utf-8')
+    text = migration.read_text(repo / tracker['path'])
     if front_matter(text).get('closed'):
         raise ValueError((tracker['id'] or tracker['path']) + ' is already closed (closed: ' + front_matter(text)['closed'] +
                          ')')
@@ -746,7 +762,7 @@ def env_ticket():
 def check_ticket(repo, tracker, ticket):
     """Refuse a tracker already bound to a different ticket than the run's."""
     if ticket and tracker:
-        bound = front_matter((repo / tracker['path']).read_text(encoding='utf-8')).get('ticket')
+        bound = front_matter(migration.read_text(repo / tracker['path'])).get('ticket')
         if bound and bound.upper() != ticket:
             raise ValueError('Tracker ' + (tracker['id'] or tracker['path']) + ' is bound to ticket ' + bound +
                              ', not ' + ticket + ' (ORKEST_TICKET); a tracker belongs to one ticket (D-13)')
@@ -755,7 +771,7 @@ def check_ticket(repo, tracker, ticket):
 def bind_ticket(repo, tracker, ticket, options, session):
     """H-9 (GDE-26): write `ticket:` into an unbound tracker's front matter in its own commit. Returns the commit."""
     path = repo / tracker['path']
-    old = path.read_text(encoding='utf-8')
+    old = migration.read_text(path)
     if front_matter(old).get('ticket') or options.get('no_commit'):
         return None
     if git(repo, 'status', '--porcelain', '--', tracker['path']):
@@ -805,7 +821,7 @@ def own_run_branch(repo, branch, options):
 
 def branch_policy(repo):
     path = migration.checked_path(repo, BRANCH_FILE)
-    return parse_branch_policy(path.read_text(encoding='utf-8') if path.is_file() else None)
+    return parse_branch_policy(migration.read_text(path) if path.is_file() else None)
 
 
 def integration_branch(repo):
@@ -837,7 +853,7 @@ def discover(repo):
         name = path.relative_to(repo).as_posix()
         path = migration.checked_path(repo, name)
         if path.is_file():
-            trackers.append(parse_tracker(path.read_text(encoding='utf-8'), name))
+            trackers.append(parse_tracker(migration.read_text(path), name))
     return trackers
 
 
@@ -848,7 +864,7 @@ def discover_all(repo):
         for path in sorted(repo.glob('docs/orkest/%s/*.md' % folder)):
             name = path.relative_to(repo).as_posix()
             if tracker_layout(name) and migration.checked_path(repo, name).is_file():
-                trackers.append(parse_tracker(path.read_text(encoding='utf-8'), name))
+                trackers.append(parse_tracker(migration.read_text(path), name))
     return trackers
 
 
@@ -857,7 +873,7 @@ def layout(repo):
     marker = migration.checked_path(repo, 'docs/orkest/.layout')
     version = None
     if marker.exists():
-        raw = marker.read_text(encoding='utf-8').strip()
+        raw = migration.read_text(marker).strip()
         if not raw.isdigit():
             raise ValueError('Malformed layout marker')
         version = int(raw)
@@ -939,7 +955,7 @@ def preflight(repo, tracker, options):
             own_run_branch(repo, branch, options)
         if tracker and any(box['human'] and not box['checked'] for box in tracker['boxes']):
             raise ValueError('Rule 24: unchecked human box blocks the whole tracker')
-        text = (repo / tracker['path']).read_text(encoding='utf-8') if tracker else ''
+        text = migration.read_text(repo / tracker['path']) if tracker else ''
         if re.search(r'(?im)^>\s*agent-blocked\b', text):
             raise ValueError('Rule 24: repo-scope agent-blocked tracker')
     elif branch == DETACHED:
@@ -949,7 +965,7 @@ def preflight(repo, tracker, options):
         raise ValueError('Wrong branch: use the live integration branch %s, or declare this branch in %s' % (
             integration_branch(repo), BRANCH_FILE))
     if tracker:
-        text = (repo / tracker['path']).read_text(encoding='utf-8')
+        text = migration.read_text(repo / tracker['path'])
         if tracker['errors']:
             raise ValueError('Invalid tracker: ' + '; '.join(tracker['errors']))
         if re.search(r'(?m)^\s*\*\*Resolution:\*\*\s*(?:___\s*)?$', text):
@@ -985,7 +1001,7 @@ def lock_name(target, session):
 
 def read_lock(path):
     try:
-        return dict(re.findall(r'(?m)^([a-z_]+):\s*([^\n]*)$', path.read_text(encoding='utf-8')))
+        return dict(re.findall(r'(?m)^([a-z_]+):\s*([^\n]*)$', migration.read_text(path)))
     except OSError:
         return {}  # released between the listing and the read
 
@@ -1229,7 +1245,7 @@ def acquire(repo, tracker, options):
     path, existing = own_lock(repo, session)
     if existing:
         if existing.get('target') != target:
-            info = migration.lock_info(path, path.read_text(encoding='utf-8'))
+            info = migration.lock_info(path, migration.read_text(path))
             lock_refused(repo, session, target, 'held', existing.get('session'))
             raise ValueError('This session already runs ' + str(existing.get('target')) + ' (' +
                              migration.holder_text(info) + '). This run wants ' + target +
@@ -1283,7 +1299,7 @@ def touch_lock(repo, session):
     fields['heartbeat'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
     data = ''.join(key + ': ' + value + '\n' for key, value in fields.items()).encode('utf-8')
     try:
-        current = dict(re.findall(r'(?m)^([a-z_]+):\s*([^\n]*)$', path.read_text(encoding='utf-8')))
+        current = dict(re.findall(r'(?m)^([a-z_]+):\s*([^\n]*)$', migration.read_text(path)))
     except OSError:
         return  # released or recovered meanwhile: there is nothing of ours to refresh
     if current.get('session') != session or current.get('target') != fields.get('target'):
@@ -1406,7 +1422,7 @@ def release(repo, options=None, sticky=True):
 def project_key(repo):
     """The declared project key, or None; an invalid key file is an error, never a silent fallback."""
     path = migration.checked_path(repo, KEY_FILE)
-    return read_key(path.read_text(encoding='utf-8')) if path.exists() else None
+    return read_key(migration.read_text(path)) if path.exists() else None
 
 
 def writer_lock_report(repo):
@@ -1430,10 +1446,13 @@ def writer_lock_report(repo):
     return report
 
 
-def inspect(repo, query='', options=None):
+def inspect(repo, query='', options=None, ticket=None):
+    """`ticket`: the query is this ticket's id, so a tracker bound to another ticket is not a match for it."""
     options = options or {}
     repo = migration.repository(repo)
     trackers = discover(repo)
+    if ticket:
+        trackers = [t for t in trackers if tracker_ticket(repo, t) in ('', ticket)]
     active = read_session_json(repo, 'active', session_id(options)).get('target')
     resolution = resolve_target(query, trackers, active, project_key(repo))
     # A malformed existing document must not become an overwriteable bootstrap target.
@@ -1455,25 +1474,74 @@ def inspect(repo, query='', options=None):
     return result
 
 
+def inspect_for_start(repo, query, options, ticket):
+    """`inspect`, with the run's own ticket id resolved too (D-90): it resumes the live tracker bound to the ticket,
+    else builds one. `start` inspects again after an Update check and a migration, and each time must resolve alike."""
+    if not ticket or (query or '').strip().upper() != ticket:
+        return inspect(repo, query, options)
+    bound = bound_trackers(repo, ticket)  # before the id: a tracker's own number can equal another ticket's
+    if len(bound) == 1:
+        target = bound[0]
+        if target['errors']:
+            raise ValueError(broken_bound(ticket, target))
+        result = inspect(repo, target['id'] or tracker_stem(target['path']), options)
+        if (result['resolution']['target'] or {}).get('path') != target['path']:
+            result['resolution'] = dict(action='run', target=target, candidates=[target['path']])
+        result['resolution']['reason'] = 'The tracker bound to ' + ticket
+        return result
+    result = inspect(repo, query, options, ticket)
+    if bound:
+        result['resolution'] = dict(action='ask', target=None, candidates=[t['path'] for t in bound],
+                                    reason=several_bound(ticket, bound))
+    elif result['resolution']['action'] == 'ask':
+        result['resolution'] = dict(result['resolution'], action='bootstrap', target=None,
+                                    reason='Ticket ' + ticket + ' has no tracker yet; its description builds one')
+    return result
+
+
+def bound_trackers(repo, ticket):
+    """The live trackers whose front matter names the ticket."""
+    return [t for t in discover(repo) if t['lifecycle'] == 'live' and tracker_ticket(repo, t) == ticket]
+
+
+def tracker_ticket(repo, tracker):
+    return str(front_matter(migration.read_text(repo / tracker['path'])).get('ticket') or '').upper()
+
+
+def broken_bound(ticket, tracker):
+    return ('The tracker bound to ' + ticket + ' (' + tracker['path'] + ') is invalid; repair its metadata first: ' +
+            '; '.join(tracker['errors']))
+
+
+def several_bound(ticket, bound):
+    return ('%d live trackers are bound to %s (%s); start the one to continue by its own id' % (
+        len(bound), ticket, ', '.join((t['id'] or '?') + ' ' + t['path'] for t in bound)))
+
+
+def unfinished_start(repo, ticket):
+    """The newest start of this ticket on this branch that has no tracker yet, whatever its session: a restarted
+    container starts again under a new session id."""
+    folder, branch = metadata(repo) / 'pending', current_branch(repo)
+    found = []
+    for path in (folder.glob('*.json') if folder.is_dir() else []):
+        try:
+            record = read_json(path, {})
+            if record.get('ticket') == ticket and record.get('branch') == branch:
+                found.append((path.stat().st_mtime, path.name, record))
+        except (ValueError, OSError, AttributeError):
+            continue
+    return max(found, key=lambda row: row[:2])[2] if found else {}
+
+
 def start(repo, query='', options=None):
     options = options or {}
     repo = migration.repository(repo)
-    result = inspect(repo, query, options)
+    ticket = env_ticket()  # H-9: an invalid ORKEST_TICKET or another bound ticket refuses before any lock
+    result = inspect_for_start(repo, query, options, ticket)
     if options.get('dry'):
         result.update(action='stopped', reason='Dry run; no writes, locks or migration')
         return result
     resolution = result['resolution']
-    ticket = env_ticket()  # H-9: an invalid ORKEST_TICKET or another bound ticket refuses before any lock
-    if ticket and resolution['action'] == 'ask' and (query or '').strip().upper() == ticket:
-        # D-90 (v0.1-475): `start <ticket>` resumes the live tracker bound to that ticket, else builds one from it.
-        bound = [t for t in discover(repo) if t['lifecycle'] == 'live' and str(front_matter(
-            (repo / t['path']).read_text(encoding='utf-8')).get('ticket') or '').upper() == ticket]
-        if len(bound) == 1:
-            resolution = dict(resolution, action='run', target=bound[0], reason='The tracker bound to ' + ticket)
-        elif not bound:
-            resolution = dict(resolution, action='bootstrap', target=None,
-                              reason='Ticket ' + ticket + ' has no tracker yet; its description builds one')
-        result['resolution'] = resolution
     if resolution['action'] == 'ask':
         return dict(result, action='ask', reason=resolution['reason'])
     target = resolution['target']
@@ -1500,6 +1568,7 @@ def start(repo, query='', options=None):
             result['ticket_note'] = str(error) + '; draft the tracker as usual'
     else:
         options['goal'] = None
+    noted = {key: result[key] for key in ('ticket_note',) if key in result}  # kept over the inspections below
     preflight(repo, target, options)
     import orkest_budget
     budget = orkest_budget.check(repo, options, sys.modules[__name__])
@@ -1525,7 +1594,7 @@ def start(repo, query='', options=None):
         elif upgrade_result['status'] not in ('complete', 'layout-deferred', 'preview'):
             return dict(result, action='stopped', reason=upgrade_result.get('reason', upgrade_result['status']), upgrade=upgrade_result)
         resolved_query = (target['id'] or tracker_stem(target['path'])) if target else query
-        result = inspect(repo, resolved_query, options)
+        result = dict(inspect_for_start(repo, resolved_query, options, ticket), **noted)
         if result['resolution']['action'] == 'ask':
             return dict(result, action='ask', reason=result['resolution']['reason'])
         target = result['resolution']['target']
@@ -1540,7 +1609,7 @@ def start(repo, query='', options=None):
             try:
                 migration.check_writer_locks(repo, session_id(options), recover=True)
                 migrate_aside(repo, session_id(options) or str(uuid.uuid4()))
-                result = inspect(repo, query, options)
+                result = dict(inspect_for_start(repo, query, options, ticket), **noted)
                 target = result['resolution']['target']
                 pending = False
             except (ValueError, OSError, RuntimeError) as error:
@@ -1583,7 +1652,7 @@ def start(repo, query='', options=None):
             if target:
                 moved = next((move for move in plan['moves'] if move['source'] == target['path']), None)
                 resolved_query = moved['id'] if moved else target['id'] or query
-            result = inspect(repo, resolved_query, options)
+            result = dict(inspect_for_start(repo, resolved_query, options, ticket), **noted)
             target = result['resolution']['target']
             relabel_lock(repo, session, target['path'] if target else '<bootstrap>')
         except Exception:
@@ -1628,7 +1697,7 @@ def start(repo, query='', options=None):
                 release(repo, dict(options, session=session), sticky=False)
                 raise
             if bound:
-                stamp_tracker(state.get('phases', {}), (repo / target['path']).read_text(encoding='utf-8'))
+                stamp_tracker(state.get('phases', {}), migration.read_text(repo / target['path']))
                 save_json(state_path(repo, key), state)
                 result['ticket_commit'] = bound
             result['ticket'] = ticket
@@ -1636,6 +1705,8 @@ def start(repo, query='', options=None):
         if ticket:
             state['ticket'] = ticket
             result['ticket'] = ticket
+            if not saved_options.get('staffing'):  # `solo` or `team` belongs to the task, not to a session
+                saved_options['staffing'] = (unfinished_start(repo, ticket).get('options') or {}).get('staffing')
         save_session_json(repo, 'pending', session, state)
     initial = 'plan' if target else 'bootstrap'
     if options.get('stop_at') == initial:
@@ -1746,7 +1817,7 @@ def bootstrap(repo, options):
         if tracker_suffix(path.name) not in ('-ORK.md', '.imp.md'):
             continue
         relative = path.relative_to(repo).as_posix()
-        body = migration.checked_path(repo, relative).read_text(encoding='utf-8')
+        body = migration.read_text(migration.checked_path(repo, relative))
         # Lifecycle directories do not change the identity contract.
         parsed = parse_tracker(body, 'docs/orkest/' + path.name)
         # Allocation needs only a valid identity; box/phase shape drift in older trackers is doctor's finding.
@@ -1756,7 +1827,7 @@ def bootstrap(repo, options):
         if tracker_key(path.name) == name.casefold():
             raise ValueError('Description collides with an existing or archived tracker')
     counter_path = migration.checked_path(repo, 'docs/orkest/.next-id')
-    raw = counter_path.read_text(encoding='utf-8').strip() if counter_path.exists() else '1'
+    raw = migration.read_text(counter_path).strip() if counter_path.exists() else '1'
     if not raw.isdigit():
         raise ValueError('Invalid next-id counter')
     import orkest_staffing
@@ -1848,6 +1919,16 @@ def bootstrap(repo, options):
     save_session_json(repo, 'active', session, dict(target=target, key=identity))
     relabel_lock(repo, session, target)
     drop_session_json(repo, 'pending', session)
+    if ticket:
+        # Earlier starts of this ticket that never got a tracker are over; a live one still holds its lock.
+        for path in list((metadata(repo) / 'pending').glob('*.json')):
+            try:
+                record = read_json(path, {})
+                if (record.get('ticket') == ticket and record.get('branch') == pending.get('branch') and
+                        not own_lock(repo, record.get('session'))[1]):
+                    path.unlink(missing_ok=True)
+            except (ValueError, OSError, AttributeError):
+                continue
     return dict(action='plan', id=identity, target=target, committed=bool(commit), commit=commit, preview=preview)
 
 
@@ -1963,7 +2044,7 @@ class commit_lock:
             wait = float(os.environ.get('ORKEST_COMMIT_LOCK_WAIT_S') or 300)
         except ValueError:
             wait = 300.0
-        deadline = time.monotonic() + wait
+        deadline, refused = time.monotonic() + wait, 0
         self.path.parent.mkdir(parents=True, exist_ok=True)
         while True:
             try:
@@ -1971,6 +2052,12 @@ class commit_lock:
                     handle.write('session: ' + self.session + '\npid: ' + str(os.getpid()) + '\nstarted: ' +
                                  datetime.datetime.now(datetime.timezone.utc).isoformat() + '\n')
                 break
+            except PermissionError:
+                # Windows, while the holder's delete is still under way. A folder that stays closed is a real refusal.
+                refused += 1
+                if refused > 50:
+                    raise
+                time.sleep(0.1)
             except FileExistsError:
                 try:
                     age = time.time() - self.path.stat().st_mtime
@@ -1991,7 +2078,7 @@ class commit_lock:
     def __exit__(self, *exc):
         COMMIT_LOCK_DEPTH[0] -= 1
         if self.owned and not COMMIT_LOCK_DEPTH[0]:
-            self.path.unlink(missing_ok=True)
+            migration.patiently(lambda: self.path.unlink(missing_ok=True))  # a waiter may be reading it
         return False
 
 
@@ -2243,16 +2330,25 @@ def staffing_for(repo, text, saved):
     """D-91: who does this task's phases and on which tier, from the tracker's text and the run's options."""
     import orkest_staffing
     path = repo / orkest_staffing.TABLE
-    table, problem = orkest_staffing.load_table(path.read_text(encoding='utf-8') if path.is_file() else None)
+    table, problem = orkest_staffing.load_table(migration.read_text(path) if path.is_file() else None)
     named = orkest_staffing.phase_tiers(text)
     tracker = parse_tracker(text, 'docs/orkest/x.imp.md')
     tiers = {n: named.get(n) for n in tracker['phases'] if not adopted_phase(tracker, n)}
     tool = saved.get('harness') or ('claude-code' if os.environ.get('CLAUDECODE') or
                                     os.environ.get('CLAUDE_CODE_SESSION_ID') else None)
-    return orkest_staffing.staff(
-        tiers, {n for n in tiers if PARALLEL.search(phase_section(text, n) or '')},
+    groups, alone = parallel_groups(text, tracker)
+    for row in [row for row in groups if not all(n in tiers for n in row[0])]:  # `next` hands out no adopted phase
+        groups.remove(row)
+        alone += [n for n in row[0] if n in tiers]
+    alone = [n for n in alone if n in tiers]
+    staffing = orkest_staffing.staff(
+        tiers, {n for group, _ in groups for n in group},
         orkest_staffing.mode_of(text, saved.get('staffing')), table, tool, saved.get('lane') == 'unattended',
         dict(os.environ, **({'ORKEST_SUBAGENTS': saved['subagents']} if saved.get('subagents') else {})), problem)
+    if alone and staffing['mode'] != 'solo':
+        staffing['fallbacks'].append('phase' + ('s ' if len(alone) > 1 else ' ') + ', '.join(alone) + ' marked parallel '
+                                     'but not next to another such phase with a phase after them to join in, so in order')
+    return staffing
 
 
 def staffed_text(repo, text, saved, session):
@@ -2274,7 +2370,7 @@ def staffed_text(repo, text, saved, session):
 def next_staffing(repo, tracker, saved, result):
     """What `next` says about staffing: the phase's worker for a build step, the auditor at QA and the final audit."""
     try:
-        staffing = staffing_for(repo, (repo / tracker['path']).read_text(encoding='utf-8'), saved)
+        staffing = staffing_for(repo, migration.read_text(repo / tracker['path']), saved)
     except Exception:
         return result
     view = dict(mode=staffing['mode'])
@@ -2332,7 +2428,7 @@ def lean_plan(repo, options, state, state_file, tracker, active):
     draft = draft_path(repo, options['input_file']).read_text(encoding='utf-8').strip()
     if len(draft) < 20 or '<TBD>' in draft:
         raise ValueError('Plan draft is incomplete')
-    old = (repo / tracker['path']).read_text(encoding='utf-8')
+    old = migration.read_text(repo / tracker['path'])
     tiers = {}
     for number in numbers:
         section = phase_section(old, number)
@@ -2489,7 +2585,7 @@ def run_step(repo, options):
         draft = draft_path(repo, options['input_file']).read_text(encoding='utf-8').strip()
         if len(draft) < 20 or '<TBD>' in draft:
             raise ValueError('Plan draft is incomplete')
-        old = (repo / tracker['path']).read_text(encoding='utf-8')
+        old = migration.read_text(repo / tracker['path'])
         section = phase_section(old, phase)
         tier = re.search(r'(?m)^> verify:\s*(docs|build|unit|integration|e2e)\s*$', section) if section is not None else None
         if not tier:
@@ -2539,7 +2635,7 @@ def run_step(repo, options):
             raise ValueError('Verification project is outside the declared inventory')
         import orkest_gate
         import orkest_prep
-        requires = orkest_prep.parse_requires(phase_section((repo / tracker['path']).read_text(encoding='utf-8'), phase) or '')
+        requires = orkest_prep.parse_requires(phase_section(migration.read_text(repo / tracker['path']), phase) or '')
         skip_budget = options.get('skip_budget')
         if skip_budget is None:
             skip_budget = orkest_prep.declared_skip_budget(requires)
@@ -2593,6 +2689,13 @@ def run_step(repo, options):
                     any(marker in output for marker in RED_MARKERS)):
                 why.append('red needs a failing assertion, not an error or a crash (its output must hold one of: ' +
                            ', '.join(RED_MARKERS) + ')')
+                if code == 124:
+                    why.append('exit code 124: the command ran out of time; give it a longer --timeout or a smaller target')
+                elif code != 0 and not counts['failed'] and not counts['errors'] and re.search(r'AssertionError|Assert\.', output):
+                    why.append('an assertion failed, but this runner prints no count the helper reads; run the test with '
+                               'one that does (unittest, pytest, vitest, jest, dotnet test)')
+                elif code != 0:
+                    why.append(RED_STEP)
             elif options.get('reason_pattern') and not re.search(options['reason_pattern'], output):
                 why.append('red failed, but not for the declared reason (pattern %s did not match)' % options['reason_pattern'])
         else:
@@ -2708,7 +2811,7 @@ def run_step(repo, options):
         state = read_json(state_file, {})
         record = state['phases'][phase]
         path = repo / tracker['path']
-        old = path.read_text(encoding='utf-8')
+        old = migration.read_text(path)
         if hashlib.sha256(old.encode('utf-8')).hexdigest() != record['tracker_sha256']:
             raise ValueError('Tracker changed outside this checkpoint; review ownership before committing')
         proof = '; '.join(' '.join(r['command']) + ': ' + str(r['passed']) + '/' + str(r['total']) +
@@ -2816,6 +2919,12 @@ def historical_phase_proof(repo, record, tracker, phase):
 
 # A red must show a failing assertion: its output holds one of these (a non-test probe prints one itself).
 RED_MARKERS = ('AssertionError', 'FAIL:', 'assert ', 'Assert.', 'expect(')
+# GDE-31: builders stopped at their first red, because the module they were about to write could not be imported.
+RED_STEP = ('If the module or name under test does not exist yet, first add it in its planned file with the right names, '
+            'returning a wrong value (it must not throw), so an assertion on the result fails (in pytest, a lone '
+            '`pytest.raises` does not count); then run the same verify again, with a new gate run if you used --gate. '
+            'A refused red is a step to repeat, not a reason to stop: if it is refused again with the stub in place, '
+            'change the assertion or the runner, and report it only if that fails too.')
 PYTHON_NAMES = ('python', 'python3', 'py')
 
 
@@ -3059,7 +3168,7 @@ def adopt(repo, options):
     if dirty:
         raise ValueError('Adopt would mix existing edits: ' + dirty)
     path = migration.checked_path(repo, tracker['path'])
-    old = path.read_text(encoding='utf-8')
+    old = migration.read_text(path)
     text = old
     for box_id in ids:
         mark = r'[ ]' if box_id in greens else r'[xX]'
@@ -3100,6 +3209,23 @@ def adopt(repo, options):
 PARALLEL = re.compile(r'(?m)^>\s*parallel:\s*yes\s*$')
 
 
+def parallel_groups(text, tracker):
+    """([(phases, join)], phases marked `> parallel: yes` that form no group): a group is two or more marked phases
+    in a row with a phase after them to join in."""
+    order = list(tracker['phases'])
+    groups, alone, run = [], [], []
+    for number in order + [None]:
+        if number and PARALLEL.search(phase_section(text, number) or ''):
+            run.append(number)
+            continue
+        if len(run) > 1 and number:
+            groups.append((run, number))
+        else:
+            alone += run
+        run = []
+    return groups, alone
+
+
 def parallel_group(repo, tracker, state, phase):
     """H-11 (GDE-26): {phases, join} for the run of consecutive phases marked `> parallel: yes` holding `phase`, or None.
 
@@ -3107,20 +3233,11 @@ def parallel_group(repo, tracker, state, phase):
     the coordinator integrates). Each phase of the group can then run as its own subagent, committing its own boxes;
     the shared tracker and run state are written only under the commit lock."""
     try:
-        text = migration.checked_path(repo, tracker['path']).read_text(encoding='utf-8')
+        text = migration.read_text(migration.checked_path(repo, tracker['path']))
     except (OSError, ValueError):
         return None
-    order = list(tracker['phases'])
-    marked = {n for n in order if PARALLEL.search(phase_section(text, n) or '')}
-    if phase not in marked:
-        return None
-    start = end = order.index(phase)
-    while start > 0 and order[start - 1] in marked:
-        start -= 1
-    while end + 1 < len(order) and order[end + 1] in marked:
-        end += 1
-    group = order[start:end + 1]
-    if len(group) < 2 or end + 1 >= len(order):
+    group, join = next(((g, j) for g, j in parallel_groups(text, tracker)[0] if phase in g), (None, None))
+    if not group:
         return None
     records, seen = state.get('phases') or {}, set()
     for number in group:
@@ -3128,7 +3245,7 @@ def parallel_group(repo, tracker, state, phase):
         if not paths or paths & seen:
             return None
         seen |= paths
-    return dict(phases=group, join=order[end + 1])
+    return dict(phases=group, join=join)
 
 
 def next_step(repo, state, tracker, saved, only=None):
@@ -3273,7 +3390,7 @@ def run_bookkeeping(repo, options, state, state_file, tracker):
     sections['accomplished'].append('Shipped ' + ', '.join(titles) + ' (unattended run); source ' + head[:12] +
                                     ', executed tests, QA' + (' and fresh gate ' + gate['id'] if gate else '') +
                                     ' recorded; waiting for a person to review and promote.')
-    old = (repo / tracker['path']).read_text(encoding='utf-8')
+    old = migration.read_text(repo / tracker['path'])
     writes = {tracker['path']: with_closing_note(old, tracker_note('Unattended run, phases ' + ', '.join(numbers),
                                                                    sections, date))}
     commit_existing_shared(repo, saved, session, writes, 'run bookkeeping')
@@ -3338,7 +3455,7 @@ def fresh_gates_for(repo, state, tracker):
         head = git(repo, 'rev-parse', 'HEAD')
         for path in folder.glob('*/verdict.json'):
             try:
-                verdict = json.loads(path.read_text(encoding='utf-8'))
+                verdict = json.loads(migration.read_text(path))
             except (OSError, ValueError):
                 continue
             if (verdict.get('fresh') and verdict.get('outcome') == 'pass' and verdict.get('qualifying') and
@@ -3460,7 +3577,7 @@ def boundary_step(repo, options, state, state_file, tracker, record):
             findings.append('No test file appears in the declared source inventory; review regression coverage.')
         # H-10 (GDE-26): each phase's acceptance has at least one check a person would see.
         visible = visible_checks(repo, tracker, scope, records)
-        surface = front_matter((repo / tracker['path']).read_text(encoding='utf-8')).get('surface')
+        surface = front_matter(migration.read_text(repo / tracker['path'])).get('surface')
         for number in scope:
             if any(check['satisfied'] for check in visible[number]):
                 continue
@@ -3512,7 +3629,7 @@ def boundary_step(repo, options, state, state_file, tracker, record):
     # QA heading; nothing writes CONTEXT, TODO or a logbook.
     deferred = saved.get('lane') == 'unattended'
     target = tracker['path']
-    old = (repo / target).read_text(encoding='utf-8')
+    old = migration.read_text(repo / target)
     text = old
     for number in scope:
         text = re.sub(r'(?m)^(\|\s*[^|\n]+\.' + re.escape(number) + r'\s*\|)[^|\n]*',
@@ -3575,7 +3692,7 @@ def tier_gate_payload(repo, tracker, head):
     """Verify payload for a tracker with no earned proofs (every box adopted): the latest qualifying
     `gate run --tier T` verdict for a tier the tracker claims, on HEAD or on a commit that only docs
     commits followed. None when there is none; the counts are the gate's own, never invented."""
-    text = (repo / tracker['path']).read_text(encoding='utf-8')
+    text = migration.read_text(repo / tracker['path'])
     tiers = set(re.findall(r'verify:\s*(unit|integration|e2e)\b', text))
     folder = metadata(repo) / 'gates'
     if not tiers or not folder.is_dir():
@@ -3583,7 +3700,7 @@ def tier_gate_payload(repo, tracker, head):
     best = None
     for path in folder.glob('*/verdict.json'):
         try:
-            verdict = json.loads(path.read_text(encoding='utf-8'))
+            verdict = json.loads(migration.read_text(path))
         except (OSError, ValueError):
             continue
         counts = verdict.get('counts') or {}
@@ -3686,7 +3803,7 @@ def final_step(repo, options, state, state_file, tracker):
     writes = {}
     for name in git(repo, 'ls-files').splitlines():
         if name.endswith('.md'):
-            text = migration.checked_path(repo, name).read_text(encoding='utf-8')
+            text = migration.read_text(migration.checked_path(repo, name))
             new_name = mapping.get(name, name)
             rewritten = migration.rewrite_links(text, name, new_name, mapping)
             if rewritten != text or new_name != name:
@@ -3701,7 +3818,7 @@ def final_step(repo, options, state, state_file, tracker):
         old = writes.get(capabilities, read_doc(migration.checked_path(repo, capabilities), '# CAPABILITIES\n'))
         writes[capabilities] = upsert_section(old, 'Verified capability', marker,
                                               '- ' + link + ' — implemented, tested and promoted.')
-    writes[destination] = with_closing_note(writes.get(destination, (repo / source).read_text(encoding='utf-8')),
+    writes[destination] = with_closing_note(writes.get(destination, migration.read_text(repo / source)),
         tracker_note('Promoted', dict(
             accomplished=['Archived the evidenced tracker after fresh tests and final audit.',
                           'Boxes: ' + str(gates['earned']) + ' earned by the helper, ' + str(gates['adopted']) +
@@ -3819,7 +3936,7 @@ CONTINUE = ('plan', 'bootstrap', 'tdd', 'commit-box', 'verify', 'qa-pass', 'logb
             'commit-run', 'audit', 'promote')
 
 
-def guide(repo, command, result):
+def guide(repo, command, result, unattended=False):
     """Say the exact next helper call, so an agent cannot mistake `start` for the whole run."""
     action = result.get('action')
     if command not in ('start', 'next') or action not in CONTINUE:
@@ -3827,10 +3944,12 @@ def guide(repo, command, result):
     if result.get('next_command'):  # an answer that already names its call (the goal pointer)
         return result
     base = helper_command(repo) + session_flag({}, result.get('session'))  # before the subcommand: any call
-    if action == 'bootstrap' and result.get('goal'):
+    if action == 'bootstrap' and str(result.get('goal') or '').startswith(TICKET_GOAL):
+        call = base + ' bootstrap'  # the ticket's description names and fills the tracker
+    elif action == 'bootstrap' and result.get('goal'):
         call = base + ' bootstrap --lane unattended --goal ' + result['goal'] + ' --name <NAME> --input-file <draft.md>'
     elif action == 'bootstrap':
-        call = base + ' bootstrap --input-file <draft.json>'
+        call = base + ' bootstrap --name <NAME> --input-file <draft.md>'
     elif action == 'plan' and result.get('phase'):
         call = base + ' plan --phase ' + str(result['phase'])
     elif action == 'fresh-gate':
@@ -3840,6 +3959,8 @@ def guide(repo, command, result):
         call = base + ' commit-run'
     else:
         call = base + ' next'
+    if unattended and action != 'fresh-gate' and ' --lane ' not in call:
+        call += ' --lane unattended'
     note = ('Run next_command. Edits, plain git commits and ticked boxes outside the plan, checkpoint, verify '
             'and commit-phase steps leave this run with no evidence.')
     return dict(result, next_command=call, note=note)
@@ -3891,7 +4012,7 @@ def prerequisites(repo, options):
     path = options.get('input_file') or state.get('target')
     if not path:
         raise ValueError('Name the tracker with --input-file or start a run first')
-    text = migration.checked_path(repo, path).read_text(encoding='utf-8')
+    text = migration.read_text(migration.checked_path(repo, path))
     section = phase_section(text, options['phase']) if options.get('phase') else text
     requires = orkest_prep.parse_requires(section or text)
     if not requires:
@@ -4305,7 +4426,9 @@ def main(argv=None):
         if not (args.command == 'logbook' and args.query):
             publish_after(args.repo, args.command, vars(args), result)
         write_progress(args.repo, vars(args), result)
-        result = guide(args.repo, args.command, result)
+        result = guide(args.repo, args.command, result, lane(vars(args)) == 'unattended')
+        if args.command in ('plan', 'next') and result.get('action') == 'tdd':
+            result = dict(result, red_step=RED_STEP)
         result = attach_gates(args.repo, args.command, result)
         if args.summary and args.command in ('inspect', 'start'):
             result = summary(result)
@@ -4379,11 +4502,11 @@ def move_tracker(repo, tracker, destination, session, verb, request):
     writes = {}
     for name in git(repo, 'ls-files').splitlines():
         if name.endswith('.md') and name != source:
-            text = migration.checked_path(repo, name).read_text(encoding='utf-8')
+            text = migration.read_text(migration.checked_path(repo, name))
             rewritten = migration.rewrite_links(text, name, name, mapping)
             if rewritten != text:
                 writes[name] = rewritten
-    moved_text = migration.rewrite_links((repo / source).read_text(encoding='utf-8'), source, destination, mapping)
+    moved_text = migration.rewrite_links(migration.read_text(repo / source), source, destination, mapping)
     dirty = git(repo, 'status', '--porcelain', '--', *sorted(set(writes) | {source}))
     if dirty:
         raise ValueError('The move would mix existing edits: ' + dirty)
@@ -4480,14 +4603,14 @@ def publish_tracker_state(repo, tracker, column, step, session, stage=None, rece
             dict(column=column, stage=stage, path=tracker['path']) and last.get('delivered') is not False):
         return None
     try:
-        ticket = front_matter(migration.checked_path(repo, tracker['path']).read_text(encoding='utf-8')).get('ticket')
+        ticket = front_matter(migration.read_text(migration.checked_path(repo, tracker['path']))).get('ticket')
     except (OSError, ValueError):
         ticket = None
     if column == 'done' and stage in ('promoted', 'done_agent') and not receipt:
         receipt = git(repo, 'log', '-1', '--format=%H', '--', tracker['path'], optional=True) or None
     if column == 'done' and stage in ('done_agent', 'done_override'):
         try:
-            fields = front_matter(migration.checked_path(repo, tracker['path']).read_text(encoding='utf-8'))
+            fields = front_matter(migration.read_text(migration.checked_path(repo, tracker['path'])))
         except (OSError, ValueError):
             fields = {}
         extra = dict(extra or {}, by=fields.get('closed-by'), at=fields.get('closed-at'),

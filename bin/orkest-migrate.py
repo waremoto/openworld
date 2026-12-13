@@ -260,7 +260,7 @@ def writer_locks(root, session=None, target=None, include_own=False):
     for lock in locks:
         if lock in tracker_locks:
             try:
-                text = lock.read_text(encoding='utf-8')
+                text = read_text(lock)
             except OSError:
                 continue  # released between the listing and the read
             held = lock_target(text)
@@ -270,9 +270,9 @@ def writer_locks(root, session=None, target=None, include_own=False):
             lock = checked_path(root, lock.relative_to(root).as_posix())
             if stem and lock_tracker(lock) != stem.casefold():
                 continue
-            text = lock.read_text(encoding='utf-8')
+            text = read_text(lock)
         else:
-            text = lock.read_text(encoding='utf-8')
+            text = read_text(lock)
         owner = re.search(r'(?m)^session:\s*(\S+)', text)
         if session and owner and owner.group(1) == session:
             continue
@@ -565,20 +565,28 @@ def journal_path(root):
 REPLACE_ATTEMPTS = 8  # Windows refuses a replace while a reader holds the target open; it clears in milliseconds
 
 
+def patiently(action):
+    """`action()`, tried again while Windows refuses it because another process is replacing or reading the file."""
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            return action()
+        except PermissionError:
+            if attempt == REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
+
+
+def read_text(path):
+    return patiently(lambda: path.read_text(encoding='utf-8'))
+
+
 def atomic_write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=str(path.parent), prefix='.orkest-', delete=False) as handle:
         temporary = Path(handle.name)
         handle.write(data)
     try:
-        for attempt in range(REPLACE_ATTEMPTS):
-            try:
-                os.replace(str(temporary), str(path))
-                return
-            except PermissionError:
-                if attempt == REPLACE_ATTEMPTS - 1:
-                    raise
-                time.sleep(0.05 * (attempt + 1))
+        patiently(lambda: os.replace(str(temporary), str(path)))
     finally:
         temporary.unlink(missing_ok=True)
 

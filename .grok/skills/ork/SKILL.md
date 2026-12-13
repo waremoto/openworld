@@ -126,7 +126,8 @@ the tracker, and `plan` and `next` answer `staffing` with the names to use now. 
   promotion, and does the high phases itself unless the answer says `builder`.
 - **Builder**: a phase whose answer says `by: builder` goes to a subagent with `model` set to the answer's `model`
   (omit it when that says `session`). Med is normal building, low is mechanical work. The brief names the phase, its
-  plan, its exact files and its tests. A builder edits only those files and never the tracker, except in a parallel
+  plan, its exact files and its tests, and repeats the answer's `red_step`: a new module starts as a stub that returns a
+  wrong value, because a missing import is not a red. A builder edits only those files and never the tracker, except in a parallel
   phase, where it runs that phase's own box steps.
 - **Parallel phases** go to subagents at once, one each, without being asked (see WORKFLOW.md). Their files do not
   overlap, so they share this checkout.

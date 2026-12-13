@@ -170,6 +170,8 @@ the argument vector without a shell; on Windows a `python` that resolves to a
 `.bat`/`.cmd` shim runs as the helper's own interpreter, so `&` in an argument
 survives. A red must print a failing assertion: one of `AssertionError`, `FAIL:`,
 `assert `, `Assert.` or `expect(`; a probe that is not a test prints one itself.
+A module or name that does not exist yet first gets a stub in its planned file that
+returns a wrong value and does not throw; then the same `verify` runs again.
 
 On a cold resume, validate already checked/evidenced boxes with `checkpoint
 --existing-commit <actual-full-SHA>` (or its unambiguous Git subject match).

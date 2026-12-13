@@ -9,17 +9,35 @@ back; do not invent steps.
 
 ## 1. Start
 
-- `H start <tracker id> --lane unattended` on an existing tracker, or, with no tracker yet,
-  `H start <description> --lane unattended --goal GOAL.md` then `H bootstrap --lane unattended --goal GOAL.md
-  --name <NAME> --input-file <draft.md>`. The goal is a file a person committed; you never write it.
-- `ORKEST_TICKET`, when the runner sets it, is written into the tracker as `ticket:`. A tracker bound to another
-  ticket refuses the start: stop and report.
+Use the first line that fits:
+
+- **From a ticket**: the runner set `ORKEST_TICKET` and wrote the ticket's description to `/orkest/ticket.md` (or the
+  file `ORKEST_TICKET_FILE` names). `H start <ticket> --lane unattended`, with `solo` or `team` after the ticket id when
+  the request asks for it. The description's "Done when" list is the goal: no person has to commit a goal file.
+  - Answer `bootstrap`: `H bootstrap --lane unattended` builds a tracker with one phase and one box per "Done when" item.
+    For several phases, write your own draft under `.git/orkest/drafts/` and run
+    `H bootstrap --lane unattended --name <NAME> --input-file <draft.md>`. Its shape is `docs/orkest/ORK.template.md`,
+    with `ORK-PENDING` for the id and every instruction and placeholder in it replaced. Leave the acceptance section out:
+    the helper quotes the ticket's list itself. Phases that may run side by side say `> parallel: yes`, stand next to each
+    other, own different files in the plan, and have one more phase after them where you join their work.
+  - Answer `plan`: the ticket already has a tracker and you are resuming it.
+- **On an existing tracker**: `H start <tracker id> --lane unattended`.
+- **From a goal file** a person committed (you never write it): `H start <description> --lane unattended --goal GOAL.md`,
+  then `H bootstrap --lane unattended --goal GOAL.md --name <NAME> --input-file <draft.md>`.
+
+Whenever `ORKEST_TICKET` is set, the tracker carries it as `ticket:`. A tracker bound to another ticket refuses the
+start: stop and report.
+
 - The tracker's `tier:` decides the ceremony. **lean**: one `H plan --phase all --input-file <plan.md> --paths
   <N:file ...>` for the whole goal. **full**: `H plan --phase N` per phase.
 
 ## 2. Box (repeat)
 
-1. Write the failing test, then `H verify --phase N --box <id> --expect red --command-json '[...]'`.
+1. Write the failing test, then `H verify --phase N --box <id> --expect red --command-json '[...]'`. A red is a failing
+   assertion, so a missing import is refused. For a new module or name, first add it in its planned file with the right
+   names, returning a wrong value (it must not throw): an assertion on the result then fails (in pytest, a lone
+   `pytest.raises` does not count). A refused red is a step to repeat, not a reason to stop; refused again with the stub
+   in place, change the assertion or the runner, and report it only if that fails too.
 2. Implement, then the same `verify` without `--expect red`.
 3. `H checkpoint --phase N --box <id> --paths <exact files>`: one commit per box, its evidence on the box line.
 4. `H next`. It names the next box, phase step or gate.
@@ -34,7 +52,7 @@ If `next` answers `parallel`, its phases own disjoint files: give each to its ow
 phase runs after.
 
 **Staffing.** `plan` and `next` answer `staffing`: a phase `by: builder` goes to a subagent with the named `model`
-(`tier-high`, `tier-med`, `tier-low`); at `qa-pass` and the final audit a fresh one on high gets the diff and the "Done
+(`tier-high`, `tier-med`, `tier-low`), and its brief repeats the answer's `red_step`; at `qa-pass` and the final audit a fresh one on high gets the diff and the "Done
 when" list, never your conclusion. Without a tool to start subagents, add `--subagents off` to `start`, do it all
 yourself and say so in your closing note. If the tool refuses a call or a model name, do that part yourself, say so and go
 on.
