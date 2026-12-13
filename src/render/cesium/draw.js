@@ -896,13 +896,15 @@ const animating = (record) => record.gpu?.animating();
  *   capabilities?: ReadonlySet<string>,
  *   requestRender?: (reason: string) => void,
  *   date?: () => number,
- *   now?: () => number}} options `capabilities` gate
+ *   now?: () => number, viewSheetScale?: number}} options `capabilities` gate
  *   the GPU icon sets' members (by default they all are); `requestRender`,
  *   the frame port's, asks for the frames a GPU icon set needs on its own
  *   (its images packed), under the reason `icons:<set id>` (by default the
  *   scene's, with no reason); `date`, the epoch ms a `live` motion clock
  *   reads (by default the system clock's); `now`, the milliseconds settling
- *   waits are timed by (`performance.now` by default).
+ *   waits are timed by (`performance.now` by default); `viewSheetScale`, the
+ *   scale view sheets are decoded at (`viewSheetScale` in `ports.js`; 1 by
+ *   default).
  */
 export function createCesiumDraw({
   scene,
@@ -911,6 +913,7 @@ export function createCesiumDraw({
   requestRender: requestFrame = null,
   date = null,
   now = () => performance.now(),
+  viewSheetScale = 1,
 }) {
   const sets = new Map();
   // Active prefix-level layer opacity multipliers (`prefix -> alpha in [0, 1)`),
@@ -2780,9 +2783,12 @@ export function createCesiumDraw({
         record.items.set(list[i].id, list[i]);
         patchIcon(record, entries[i], list[i], images[i]);
       }
-    // Held only for this pass: what it looked up is let go.
-    entries.fill(undefined, 0, n);
-    images.fill(undefined, 0, n);
+    // Held only for this pass: what it looked up is let go. A loop, not
+    // `fill`: on Node 26.14 `fill` gives each list a new backing store.
+    for (let i = 0; i < n; i++) {
+      entries[i] = undefined;
+      images[i] = undefined;
+    }
     return ok;
   }
 
@@ -7286,6 +7292,7 @@ export function createCesiumDraw({
                 image: sheet.image,
                 layout,
                 colour: sheet.colour === true,
+                scale: viewSheetScale,
               }),
             );
             if (existed) scene.requestRender();
