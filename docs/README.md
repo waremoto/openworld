@@ -1,6 +1,6 @@
 # docs/ — {project-name} documentation
 
-Start with [CONTEXT](CONTEXT.md): state, decisions and current sprint.
+Start with [PROJECT](PROJECT.md): what this is, direction and the decisions in force.
 
 | Document | Purpose |
 |---|---|

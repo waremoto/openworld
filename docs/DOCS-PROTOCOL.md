@@ -1,7 +1,7 @@
 # Documentation protocol
 
-Read the canonical [Orkest protocol](../skills/orkest/PROTOCOL.md) and
-[workflow](../skills/orkest/WORKFLOW.md) before changes. The protocol has ten
+Read the canonical [Orkest protocol](../skills/ork/PROTOCOL.md) and
+[workflow](../skills/ork/WORKFLOW.md) before changes. The protocol has ten
 rules and an explicit mapping from historical Rules 1–24; the person-decides /
 mechanical-APPLY distinction and unattended limits remain mandatory.
 
