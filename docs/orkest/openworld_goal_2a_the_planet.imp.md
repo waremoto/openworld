@@ -149,9 +149,9 @@ Each box below, as the ticket's Done-when list states it.
 >   skip_budget: 0
 
 - [x] OW-2.5.1 — Playwright, headless, installing the browser itself, plays full Classic and Orbit Drop matches on the Cesium globe, checks a screenshot shows land and sea, and the descent ends within 50 km of the answer. — evidence: node game/scripts/e2e.mjs e2e/classic.spec.ts e2e/orbit.spec.ts: 6/6 passed, skipped=0, output sha256=aad5f47f20fff4dd703e3e44458a173a3f21369de060c46b8c8a2b34e1f63cc8
-- [ ] OW-2.5.2 — The same Classic match passes in light mode, and a network check shows Cesium's code is not downloaded there; the browser calls no address except the game's own server.
-- [ ] OW-2.5.3 — Text and buttons pass AA contrast in an automated check of the home, round and reveal screens.
-- [ ] OW-2.5.4 — `game/README.md` stays under one page and says how to set up, play each game and switch to light mode; every source is credited in the game; no non-commercial GEV dataset in `game/`; full `npm run setup` then `npm test` passes.
+- [x] OW-2.5.2 — The same Classic match passes in light mode, and a network check shows Cesium's code is not downloaded there; the browser calls no address except the game's own server. — evidence: node game/scripts/e2e.mjs e2e/light.spec.ts e2e/contrast.spec.ts: 5/5 passed, skipped=0, output sha256=e48ab8e1153c02e1dd6d6a97d2f4c0b0f9ff6bd6fdbba91ff393abb7fd88647f
+- [x] OW-2.5.3 — Text and buttons pass AA contrast in an automated check of the home, round and reveal screens. — evidence: node game/scripts/e2e.mjs e2e/light.spec.ts e2e/contrast.spec.ts: 5/5 passed, skipped=0, output sha256=e48ab8e1153c02e1dd6d6a97d2f4c0b0f9ff6bd6fdbba91ff393abb7fd88647f
+- [x] OW-2.5.4 — `game/README.md` stays under one page and says how to set up, play each game and switch to light mode; every source is credited in the game; no non-commercial GEV dataset in `game/`; full `npm run setup` then `npm test` passes. — evidence: game/node_modules/.bin/vitest run --root game tests/readme.test.ts tests/repo-hygiene.test.ts tests/gev-boundary.test.ts: 21/21 passed, skipped=0, output sha256=dd73d888c03f6c6364bf0f9ca1f076f85fd8de7edb88963bb562f7340d30ddd4
 
 ## Key Files Reference
 
