@@ -104,6 +104,7 @@ Each box below, as the ticket's Done-when list states it.
 ### Phase 1 — Setup, gev-kit and the import guard
 
 > verify: unit
+> visible: screen game/e2e/classic.spec.ts
 > requires:
 >   skip_budget: 0
 
@@ -113,6 +114,7 @@ Each box below, as the ticket's Done-when list states it.
 ### Phase 2 — Wider contract, mixed playlist, Orbit Drop core, bots and sim
 
 > verify: unit
+> visible: screen game/e2e/classic.spec.ts
 > requires:
 >   skip_budget: 0
 
@@ -124,6 +126,7 @@ Each box below, as the ticket's Done-when list states it.
 ### Phase 3 — Server, orbit data and the Orbit Drop leak test
 
 > verify: unit
+> visible: screen game/e2e/classic.spec.ts
 > requires:
 >   skip_budget: 0
 
@@ -145,6 +148,7 @@ Each box below, as the ticket's Done-when list states it.
 ### Phase 5 — End-to-end, contrast, README and credits
 
 > verify: unit
+> visible: screen game/e2e/classic.spec.ts
 > requires:
 >   skip_budget: 0
 
