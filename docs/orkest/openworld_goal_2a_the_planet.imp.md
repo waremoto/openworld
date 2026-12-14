@@ -138,9 +138,9 @@ Each box below, as the ticket's Done-when list states it.
 >   skip_budget: 0
 
 - [x] OW-2.4.1 — Shared design tokens, one-second intro card, dark text on the orange button. — evidence: game/node_modules/.bin/vitest run --root game apps/web/test/tokens.test.ts apps/web/test/store.test.ts: 11/11 passed, skipped=0, output sha256=6e3039fe6fd8008f5774b94556599d06c3272f402fe0868c0f7b080671540441
-- [ ] OW-2.4.2 — Cesium globe through gev-kit with self-hosted Blue Marble and Black Marble, lazy loaded, no ion, no key; MapLibre globe as light mode; one guess message; plain message when neither runs.
-- [ ] OW-2.4.3 — Home in orbit with day and night line and moving satellites from the server's element sets; Classic and Orbit Drop rounds on the guess surface.
-- [ ] OW-2.4.4 — Descent reveal with arc, distance, score and credit, skippable, cut under reduced motion.
+- [x] OW-2.4.2 — Cesium globe through gev-kit with self-hosted Blue Marble and Black Marble, lazy loaded, no ion, no key; MapLibre globe as light mode; one guess message; plain message when neither runs. — evidence: game/node_modules/.bin/vitest run --root game apps/web/test/capability.test.ts: 6/6 passed, skipped=0, output sha256=04dc2f51b9e3b1d514cd8aa66cc5d8b8fc2bb4ddb4ac5feeed0c224cd436b127
+- [x] OW-2.4.3 — Home in orbit with day and night line and moving satellites from the server's element sets; Classic and Orbit Drop rounds on the guess surface. — evidence: game/node_modules/.bin/vitest run --root game apps/web/test/orbits.test.ts apps/web/test/sun.test.ts apps/web/test/store.test.ts: 15/15 passed, skipped=0, output sha256=db5e47520be35013058ded5039fd741d3923b879485472fda440a6f60c8e6716
+- [x] OW-2.4.4 — Descent reveal with arc, distance, score and credit, skippable, cut under reduced motion. — evidence: game/node_modules/.bin/vitest run --root game apps/web/test/result.test.ts: 5/5 passed, skipped=0, output sha256=6c652947e0850cd35b825bda18399a7bebb5b634d30c6d0b6f8990791807982a
 
 ### Phase 5 — End-to-end, contrast, README and credits
 
