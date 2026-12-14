@@ -1,10 +1,12 @@
 import { classic } from './classic.ts';
 import { countryRush } from './country.ts';
+import { orbitDrop } from './orbit-drop.ts';
 import type { Clue, Minigame, Round } from './types.ts';
 
 const MINIGAMES = new Map<string, Minigame>([
   [classic.id, classic],
   [countryRush.id, countryRush],
+  [orbitDrop.id, orbitDrop],
 ]);
 
 export function getMinigame(id: string): Minigame | undefined {
