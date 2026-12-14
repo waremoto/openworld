@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 import { createRng, getMinigame } from '@openworld/core';
-import type { Guess, PublicClue, Rng, Round } from '@openworld/core';
+import type { Answer, Guess, PublicClue, Rng, Round } from '@openworld/core';
 import { parseServerMessage } from '@openworld/proto';
 import type { ClientMessage, ServerMessage } from '@openworld/proto';
 import { thinkTimeMs } from './behaviour.ts';
@@ -85,9 +85,9 @@ export class BotClient {
     });
   }
 
-  async playOwnMatch(minigame: 'classic' | 'country' | string = 'classic', rounds = 5, seed?: string): Promise<MatchSummary> {
+  async playOwnMatch(minigame: 'classic' | 'country' | 'orbit' | string = 'classic', rounds = 5, seed?: string): Promise<MatchSummary> {
     const done = this.play();
-    this.send({ t: 'start_match', minigame: minigame as 'classic' | 'country', rounds, bots: 0, ...(seed ? { seed } : {}) });
+    this.send({ t: 'start_match', minigame: minigame as 'classic' | 'country' | 'orbit', rounds, bots: 0, ...(seed ? { seed } : {}) });
     return done;
   }
 
@@ -142,11 +142,16 @@ export class BotClient {
     const clue = this.clue;
     const minigame = clue && getMinigame(clue.minigameId);
     if (!clue || !minigame) return;
+    const answer: Answer =
+      minigame.inputKind === 'country'
+        ? { kind: 'country', country: hint.truth.country }
+        : { kind: 'place', lat: hint.truth.lat, lon: hint.truth.lon, country: hint.truth.country, headingDeg: hint.truth.headingDeg };
     const round: Round = {
       minigameId: clue.minigameId,
       seed: 'hint',
-      mediaKey: clue.mediaKey,
+      mediaKey: clue.kind === 'image' ? clue.mediaKey : '',
       clue: {
+        kind: 'image',
         id: 'hint',
         lat: hint.truth.lat,
         lon: hint.truth.lon,
@@ -156,6 +161,8 @@ export class BotClient {
         attribution: '',
         difficulty: hint.truth.difficulty,
       },
+      answer,
+      credit: { licence: '', attribution: '' },
     };
     const skill = skillFor(
       this.options.persona,
@@ -167,6 +174,6 @@ export class BotClient {
     const scale = this.options.timeScale ?? 1;
     if (this.options.allowTimeout && scale > 0 && think * scale >= minigame.durationMs) return; // ran out the clock
     if (scale > 0) await new Promise((r) => setTimeout(r, Math.min(think * scale, minigame.durationMs - 500)));
-    if (guess.kind === 'pin' || guess.kind === 'country') this.send({ t: 'guess', round: hint.round, guess });
+    this.send({ t: 'guess', round: hint.round, guess });
   }
 }

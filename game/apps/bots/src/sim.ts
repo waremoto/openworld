@@ -1,13 +1,14 @@
 import { startServer } from '../../server/src/index.ts';
 import { BotClient } from './client.ts';
 import { BANDS, TOLERANCE, withinTolerance } from './config.ts';
+import type { Band } from './config.ts';
 import { makePersona } from './persona.ts';
 
 export interface SimOptions {
   matches: number;
   concurrency?: number;
   seed?: string;
-  minigame?: 'classic' | 'country';
+  minigame?: 'classic' | 'country' | 'orbit';
 }
 
 export interface BandResult {
@@ -21,11 +22,26 @@ export interface BandResult {
 }
 
 export interface SimReport {
+  minigame: string;
   matches: number;
   seconds: number;
   bands: BandResult[];
 }
 
+/**
+ * Orbit Drop's bands: the mean round score a bot of that Elo should reach. Set by calibration runs of 2000 matches
+ * against the 40-satellite fixture pool (two seeds agree within 1%); the miss is mostly along the track, so these rise
+ * more steeply with Elo than Classic's. Recalibrate when the pool or the error model changes.
+ */
+export const ORBIT_BANDS: readonly Band[] = [
+  { elo: 1000, targetMeanScore: 740 },
+  { elo: 1500, targetMeanScore: 2330 },
+  { elo: 2000, targetMeanScore: 3690 },
+];
+
+export function bandsFor(minigame: string): readonly Band[] {
+  return minigame === 'orbit' ? ORBIT_BANDS : BANDS;
+}
 const SIM_BOT_KEY = 'sim-bot-key';
 const ROUNDS = 5;
 
@@ -36,16 +52,18 @@ const ROUNDS = 5;
 export async function runSimulation(options: SimOptions): Promise<SimReport> {
   const started = Date.now();
   const seed = options.seed ?? 'sim';
+  const minigame = options.minigame ?? 'classic';
+  const bands: readonly Band[] = bandsFor(minigame);
   const server = await startServer({ allowSeed: true, botKey: SIM_BOT_KEY });
-  const totals = BANDS.map(() => ({ matches: 0, roundScore: 0, matchTotal: 0 }));
+  const totals = bands.map(() => ({ matches: 0, roundScore: 0, matchTotal: 0 }));
   let next = 0;
   const worker = async (): Promise<void> => {
     for (;;) {
       const m = next++;
       if (m >= options.matches) return;
-      const bandIndex = m % BANDS.length;
-      const j = Math.floor(m / BANDS.length);
-      const band = BANDS[bandIndex]!;
+      const bandIndex = m % bands.length;
+      const j = Math.floor(m / bands.length);
+      const band = bands[bandIndex]!;
       const botSeed = `${seed}|${band.elo}|${j}`;
       const bot = await BotClient.connect({
         wsUrl: server.wsUrl,
@@ -54,7 +72,7 @@ export async function runSimulation(options: SimOptions): Promise<SimReport> {
         seed: botSeed,
         timeScale: 0,
       });
-      const summary = await bot.playOwnMatch(options.minigame ?? 'classic', ROUNDS, `${seed}|match|${j}`);
+      const summary = await bot.playOwnMatch(minigame, ROUNDS, `${seed}|match|${j}`);
       bot.close();
       const t = totals[bandIndex]!;
       t.matches++;
@@ -68,9 +86,10 @@ export async function runSimulation(options: SimOptions): Promise<SimReport> {
     await server.close();
   }
   return {
+    minigame,
     matches: options.matches,
     seconds: (Date.now() - started) / 1000,
-    bands: BANDS.map((band, i) => {
+    bands: bands.map((band, i) => {
       const t = totals[i]!;
       return {
         elo: band.elo,
@@ -84,7 +103,7 @@ export async function runSimulation(options: SimOptions): Promise<SimReport> {
 }
 
 export function formatReport(report: SimReport): string {
-  const lines = [`${report.matches} matches in ${report.seconds.toFixed(1)} s (5 rounds each, one bot per match)`, ''];
+  const lines = [`${report.matches} ${report.minigame} matches in ${report.seconds.toFixed(1)} s (5 rounds each, one bot per match)`, ''];
   for (const b of report.bands) {
     const delta = ((b.meanRoundScore - b.targetMeanScore) / b.targetMeanScore) * 100;
     lines.push(
