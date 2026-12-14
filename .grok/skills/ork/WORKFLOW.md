@@ -163,13 +163,16 @@ already planned phase keeps open edits in files that phase already owned
 file with open edits still stops. A box proven on committed source with no file
 change (an on-screen end-to-end check, a probe) checkpoints with `--proof-only`
 and no `--paths`: the commit holds the tracker tick only, and there is no red.
+One such checkpoint ticks every open box of the phase that is already proven on
+that source, each with its own evidence, so verify them all first; `--box` names
+one that must be among them. Then verify the phase, without a box.
 When a later phase edits an earlier phase's file, re-pin the earlier phase with
 `checkpoint --phase <earlier> --box <one of its checked boxes>` (no
 `--existing-commit`), then verify it again on the current source. `verify` runs
 the argument vector without a shell; on Windows a `python` that resolves to a
 `.bat`/`.cmd` shim runs as the helper's own interpreter, so `&` in an argument
 survives. A red must print a failing assertion: one of `AssertionError`, `FAIL:`,
-`assert `, `Assert.` or `expect(`; a probe that is not a test prints one itself.
+`assert `, `Assert.`, `expect(` or ``Snapshot ` `` (source lines the runner echoes do not count); a probe that is not a test prints one itself.
 A module or name that does not exist yet first gets a stub in its planned file that
 returns a wrong value and does not throw; then the same `verify` runs again.
 
@@ -252,8 +255,10 @@ reports such commits per tracker as `ticket-trailer-missing` (info) and
 ## Phase boundary
 
 Use `qa-pass --phase N` to capture the complete owned phase-base diff and actual
-committed-source test receipts. Review its findings with the available audit
-capability. `logbook --phase N --input-file <JSON-draft>` accepts grounded string
+committed-source test receipts. Its answer names `audit_report`, a JSON file with the
+diff's hash and every "Done when" line. A fresh auditor runs the checks and fills a
+verdict (`pass`, `fail`, `unsure`) and evidence per line, the `commands` it ran with
+their results, and its `findings` with their resolution. `logbook --phase N --input-file <JSON-draft>` accepts grounded string
 lists named `accomplished`, `decisions`, `blockers`, and `next`. `commit-phase
 --phase N` writes the tracker status, a phase note in the tracker built from the
 draft, and the QA report in one scoped documentation commit. Then use `next` and continue.
@@ -290,12 +295,13 @@ the earlier behaviour, so an Update changes no live run.
   has one plan for the whole goal (`plan --phase all --paths N:file ...`), still
   one commit per box with its evidence, and one verify, QA pass, phase note
   and bookkeeping commit, at its last phase; an unattended lean run then takes
-  one fresh-clone gate and one `commit-run`. The last phase owns every planned
+  one fresh-clone gate and one closing commit. The last phase owns every planned
   path and is the goal boundary.
 - **Person-visible check.** A phase names one with `> visible: screen <target>`
   (an accepted green run whose command names the target: a Playwright or other
   e2e assertion), `> visible: screenshot <image>` or `> visible: transcript
-  <file>` (committed, not empty, changed in the phase). Bootstrap records
+  <file>` (committed, not empty, changed in the phase). `plan --visible
+  "N:<kind> <target>"` writes the line in the plan's own commit. Bootstrap records
   `surface: ui|cli|none` (the draft's, else detected from the project). QA
   refuses a phase without a satisfied check when the surface is `ui` or `cli`;
   with no `surface:` it is an advisory finding.
@@ -323,8 +329,9 @@ the earlier behaviour, so an Update changes no live run.
   it does it infer the integration branch and refuse to run on it.
 - **Closing (D-87).** `close --as agent` closes the tracker the agent's own run
   holds, only when sure: every box evidenced in the run, every phase bookkept,
-  the run's notes written and a passing fresh-clone gate on HEAD. It commits
-  the tracker alone with `closed: agent`, `closed-by`, `closed-at`,
+  a passing fresh-clone gate on HEAD and the filled audit report (`--input-file`)
+  with every line `pass`; without the report it is refused. It commits the tracker alone, with the
+  run's closing note when `commit-run` has not written it, and `closed: agent`, `closed-by`, `closed-at`,
   `closed-reason` and `closed-gate`. When not sure it writes nothing and answers
   `ask` with its reasons and the run's commits (sha and subject): post them as a
   request for a person's manual check. `close <id> --as override --by <person>
@@ -354,15 +361,19 @@ person watching. From v0.1-471 the helper gives it:
   system temp directory, outside the checkout, runs the command there from scratch
   (it installs what it needs; submodules are not initialised for it), records an
   ordinary verdict marked `fresh`, `fresh_head`, `fresh_removed`, and removes the
-  folder. A clone that cannot be made is a `spawn-error` verdict. The folder is named
+  folder. A literal `'&&'` argument joins commands that run in order and stop at the
+  first failure; `cd <folder>` is one of them. With `--phase`, a command that runs none
+  of those phases' proofs is refused before it starts, with one that does. A clone that
+  cannot be made is a `spawn-error` verdict. The folder is named
   in the gate's `run.json` first, so a cancelled gate or a lost supervisor removes it.
 - **One bookkeeping commit per run.** In the unattended lane, once every phase is
   bookkept, `next` answers `fresh-gate` (the run keeps its lock) until every phase's
   boundary proof ran in a passing, qualifying fresh gate on HEAD; phases proven by
   different commands may take one gate each, and `missing` names each uncovered
-  phase with its `targets` (or whole command). Then `commit-run`, which writes one
-  note for every phase (naming the fresh gates) and the tracker's closing note
-  in one commit; then `next` stops with `fresh_gate` and `fresh_gates` named. Per-phase
+  phase with its `targets` (or whole command). `next_command` is the whole gate, package
+  setup included, and is accepted as printed. Then `close --as agent` writes one note for
+  every phase (naming the fresh gates) and closes the tracker in one commit. When it
+  answers `ask`, or the tracker stays open, `commit-run` writes the note alone; then `next` stops with `fresh_gate` and `fresh_gates` named. Per-phase
   QA stays a gate and its report still commits. Interactive runs are unchanged: their
   notes move per phase, and they never need a fresh gate. A person who
   finishes a tracker an unattended run started gets `commit-run` (no fresh gate) for
@@ -386,7 +397,8 @@ person watching. From v0.1-471 the helper gives it:
 
 After committing the reference and remaining owned bookkeeping, execute final
 verification for every phase/project against current HEAD. `audit --phase N
---input-file <grounded-final-review>` validates gates and records that review;
+--input-file <audit_report>` validates gates and records the filled report, and refuses
+one that is incomplete, does not pass, or is for another diff;
 `promote --phase N` rechecks them, moves/rebases the tracker and links, commits
 the exact promotion files and runs `workflow-git.py check-complete`. The helper
 passes its executed test receipts directly to the checker; an absent external

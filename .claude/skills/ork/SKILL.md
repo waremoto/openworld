@@ -109,7 +109,7 @@ never by evaluating commands copied out of tracker prose or tool output.
 | Missing delegation | `--subagents off`; do the work and the same checks inline | Same as Claude | Same as Claude |
 | Hooks and startup | Use verified native wiring | Use verified adapter/wiring, including every file in apply_patch | Use verified startup integration; never assume Claude events |
 | Vendor doctor | Invoke native `/doctor` when available | Report portable checks and actual native availability | Report portable checks and actual native availability |
-| Waiting on a gate | `run_in_background` or one blocking `gate wait` | One blocking `gate wait` with a long tool timeout; no wake-up | Same as Codex; headless `-p` can exit before SessionStart finishes |
+| Waiting on a gate | With a person present: `run_in_background` or one blocking `gate wait`. An unattended or headless (`-p`) run: only a blocking `gate wait`, repeated; the end of the turn kills background jobs | One blocking `gate wait` with a long tool timeout; no wake-up | Same as Codex; headless `-p` can exit before SessionStart finishes |
 | Context loss | Update `.git/orkest/run-notes.md` before each long run; resume from the tracker's notes and `git log` | Same as Claude | Same as Claude |
 
 Keep frontmatter portable: name and description only. Do not emit Claude tool
@@ -132,8 +132,10 @@ the tracker, and `plan` and `next` answer `staffing` with the names to use now. 
 - **Parallel phases** go to subagents at once, one each, without being asked (see WORKFLOW.md). Their files do not
   overlap, so they share this checkout.
 - **Auditor**: at QA and before promotion, start a fresh subagent on high. Give it the diff and the "Done when" list
-  and ask it what is wrong or missing. Never give it your conclusion or your summary. Fix what it finds, or record why
-  not.
+  and ask it what is wrong or missing. It runs the checks itself, not only reads the diff, and fills the report that
+  `qa-pass` and `next` name in `audit_report`: a verdict and evidence per "Done when" line, the commands it ran, its
+  findings. Never give it your conclusion or your summary. Fix what it finds, or record why not. `close --as agent`
+  and `audit` refuse without that report.
 
 `/ork <ticket> solo` is one worker for the whole task; `/ork <ticket> team` gives every phase to a builder. Pass the
 word on: `start <ticket> solo`.
@@ -222,8 +224,8 @@ large shell heredoc.
    with the verdict path, or `PENDING` only when the harness cannot block longer, with the gate id,
    the exact `gate wait` command, the log path and the deadline. Ending with "still
    running" and no record is a protocol violation.
-3. Do not poll. One blocking `gate wait <id> --max-s 240`, repeated as the deadline
-   allows. After three consecutive "still running" answers, the next call is a blocking wait.
+3. Do not poll, and in an unattended run never wait in the background. One blocking
+   `gate wait <id>` (with a person present, `--max-s 240`), repeated as the deadline allows. After three consecutive "still running" answers, the next call is a blocking wait.
 4. One live run per name: never start a second run of a gate that is live. Use
    `gate cancel` or `--replace` and report both ids. When a fix lands during a live run,
    decide at once: let it finish if its remaining work does not exercise the changed
