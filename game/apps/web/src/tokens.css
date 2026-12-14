@@ -1,0 +1,21 @@
+/* The palette of docs/reference/design/README.md, as the tokens the whole app uses. Nothing else hard-codes a colour. */
+:root {
+  --ow-bg: #05080f; /* background */
+  --ow-tech: #00e5d6; /* HUD, tech */
+  --ow-action: #ff5a1f; /* primary action */
+  --ow-accent: #ffd60a; /* accent, highlight */
+  --ow-party: #ff2e88; /* accent, party */
+  --ow-success: #7cff4f; /* accent, success */
+  --ow-panel: #1a2a3a; /* panel surface */
+  --ow-panel-raised: #2b3e52; /* panel elevated */
+  --ow-text: #f2f7ff; /* text */
+  /* A softer text that still passes AA on the panel colours; derived from --ow-text, never lower. */
+  --ow-text-soft: #b8c7da;
+  /* Dark text for the orange button: the palette's own background colour. */
+  --ow-on-action: var(--ow-bg);
+
+  --ow-font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', ui-monospace, monospace;
+  --ow-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  --ow-radius: 16px;
+  --ow-radius-btn: 12px;
+}

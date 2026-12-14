@@ -10,7 +10,7 @@ const result = (botTag: boolean): RoundResult => ({
   t: 'round_result',
   matchId: 'm',
   round: 2,
-  answer: { lat: 48.85, lon: 2.35, country: 'FR', countryName: 'France', licence: 'CC-BY-SA-4.0', attribution: 'Photo by tester / Panoramax contributors' },
+  answer: { kind: 'place', lat: 48.85, lon: 2.35, country: 'FR', countryName: 'France', licence: 'CC-BY-SA-4.0', attribution: 'Photo by tester / Panoramax contributors' },
   players: [
     { id: 'me', name: 'Ana', aiTag: false },
     { id: 'bot', name: 'Kim Vega', aiTag: botTag },
@@ -21,8 +21,8 @@ const result = (botTag: boolean): RoundResult => ({
   ],
 });
 
-const render = (r: RoundResult) =>
-  renderToString(createSSRApp(ResultView, { result: r, playerId: 'me', round: 2, totalRounds: 5, isLast: false, ended: false }));
+const render = (r: RoundResult, flying = false) =>
+  renderToString(createSSRApp(ResultView, { result: r, playerId: 'me', round: 2, totalRounds: 5, isLast: false, ended: false, flying }));
 
 describe('result view', () => {
   it('shows the points, the country and a row per player', async () => {
@@ -30,7 +30,22 @@ describe('result view', () => {
     expect(html).toContain('3100');
     expect(html).toContain('France');
     expect(html.match(/data-testid="result-row"/g)).toHaveLength(2);
-    expect(html).toContain('data-testid="result-map"');
+    expect(html).toContain('1,000 km away');
+    expect(html).toContain('Photo by tester / Panoramax contributors');
+    expect(html).toContain('CC-BY-SA-4.0');
+  });
+
+  it('while the camera descends it offers Skip and holds back the score, the distance and the credit', async () => {
+    const html = await render(result(true), true);
+    expect(html).toContain('data-testid="skip-descent"');
+    for (const hidden of ['result-points', 'result-distance', 'result-credit', 'next-round']) expect(html).not.toContain(hidden);
+  });
+
+  it('names the satellite after the reveal of an Orbit Drop round', async () => {
+    const orbit = { ...result(false), answer: { kind: 'place' as const, lat: 1, lon: 2, label: 'ISS (ZARYA)', licence: 'public data', attribution: 'CelesTrak' } };
+    const html = await render(orbit);
+    expect(html).toContain('ISS (ZARYA)');
+    expect(html).toContain('CelesTrak');
   });
 
   it('shows an "AI" tag next to the bot player, and only there, when the server says so', async () => {
