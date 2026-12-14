@@ -1,0 +1,162 @@
+---
+id: OW-2
+ticket: MM-250
+surface: ui
+tier: lean
+---
+# OW-2: OPENWORLD_GOAL_2A_THE_PLANET
+
+> Updated: 2026-12-14
+
+## AI Continuation Prompt
+
+Built from ticket MM-250 (OPENWORLD Goal 2a: the planet (rerun 2)). What to build, as the ticket says:
+
+> OPENWORLD is a free, fast geography party game played on a live planet. Goal 1 is merged in `game/`: a pure-TypeScript
+> minigame core, the zod protocol, a Panoramax clue pool, a stand-in server, single-player Classic in Vue 3 and bots.
+> Goal 2a replaces the flat map with a globe built on this repository's own God's Eye View (GEV) packages, widens the
+> minigame contract so later games fit, and adds the first game only a planet can offer. Read
+> `docs/research/openworld-plan-v2-2026-12-12.md` first, above all §3 and §4. The mockups in `docs/reference/design/` show
+> the mood, not a specification. The game stays single-player in this goal.
+>
+> ## What to build
+>
+> 1. **Setup:** `npm run setup` in `game/` runs `npm ci --omit=dev` at the repository root and then `npm ci` in `game/`.
+>    Installing only `game/` is not enough: npm links the root without installing its packages.
+> 2. **`game/packages/gev-kit`:** the only place in `game/` that imports `gods-eye-view`, linked from the repository root
+>    and limited to GEV's published exports. GEV's source outside `game/` is not edited.
+> 3. **A wider contract** in `packages/core` and `packages/proto`: clues are a tagged union with at least `image` and
+>    `track`; answers are a tagged union of place, country, choice and side; a match is a playlist in which every round
+>    names its own minigame. Classic and Country Rush move to it with unchanged scoring. `packages/core` stays pure.
+> 4. **Globe:** a Cesium globe through GEV's viewer and renderer, loaded only when needed, with NASA Blue Marble by day and
+>    Black Marble by night, self-hosted at low zoom. No API key, no Cesium ion, no Google tiles.
+> 5. **One guess surface, two versions:** the Cesium globe, and the existing MapLibre map in its globe projection as a
+>    light mode, picked for weak devices and in settings. Both send the same guess message. A device that can run neither
+>    sees a plain message, not a blank screen.
+> 6. **Home in orbit:** the turning planet with the day and night line and satellites moving along real orbits, and Play
+>    over it. Their element sets come from the game's own server.
+> 7. **Classic on the globe:** the photo, with the globe to pin on, playable from start to finish.
+> 8. **Descent reveal:** the camera flies from the player's pin to the answer, draws the arc, and shows the distance, the
+>    score and the source's credit. It can be skipped, and with reduced motion it cuts straight to the answer.
+> 9. **Orbit Drop:** a satellite's recent ground track is drawn and stops; the player pins where it is a stated number of
+>    minutes later. The track comes from frozen element sets at a randomly shifted time. Before the reveal, the match
+>    messages never carry the satellite's name, catalogue number, element set or true time.
+> 10. **Bots** play Orbit Drop with their own error model: the miss is mostly along the track and shrinks with rating.
+> 11. **Look:** the palette in `docs/reference/design/README.md` as shared tokens, a one-second intro card before each
+>     game, and dark text on the orange button so it passes AA contrast.
+
+Read the project rules, docs/PROJECT.md and the source this touches before the plan.
+
+## Open Questions
+
+_(none yet)_
+
+## Architecture
+
+The plan records the design and the exact files before the first edit.
+
+## Current State
+
+Plan-only. No implementation or test result is claimed by this draft.
+
+## Known Bugs
+
+_(none yet)_
+
+## What Needs Testing
+
+Each box below, as the ticket's Done-when list states it.
+
+## Acceptance (ticket)
+
+> ticket: MM-250
+> ticket-sha256: 1e6f856a9ba41f1331b34fdb26ecf25b0b5bcfafae7e238c577a1b956243cb8c
+>
+> 1. `npm run setup` then `npm test` inside `game/` passes on a clean clone with Node 24. Goal 1's tests still pass; one may
+>    change only where this ticket changes what it describes (setup, contract, data files), and the commit says why.
+> 2. A test fails if any file outside `gev-kit` imports GEV, if `gev-kit` reaches past GEV's published exports, or if GEV's
+>    own files outside `game/` differ from the recorded upstream commit.
+> 3. Playwright, headless, installing the browser and what it needs itself, plays a full match of Classic and of Orbit Drop
+>    on the Cesium globe. It checks from a screenshot that the globe shows land and sea, and that the descent ends within
+>    50 km of the answer.
+> 4. The same Classic match passes in light mode, and a network check shows that Cesium's code is not downloaded there.
+> 5. One test match mixes Classic, Country Rush and Orbit Drop rounds and finishes with correct scores.
+> 6. The leak test covers Orbit Drop: before the reveal, no match message, file name or network request holds the answer or
+>    what item 9 withholds, and the browser calls no address except the game's own server.
+> 7. 2,000 simulated matches of Orbit Drop finish without error, and stronger bots score higher on average.
+> 8. Text and buttons pass AA contrast in an automated check of the home, round and reveal screens.
+> 9. `game/README.md` stays under one page and says how to set up, play each game and switch to light mode. Every source is
+>    credited in the game, and no non-commercial GEV dataset is copied into `game/`.
+
+## Implementation Status
+
+| Phase | State | Tier | Effort | Description |
+|---|---|---|---|---|
+| OW-2.1 | [ ] not started | med | high | Setup, gev-kit and the import guard |
+| OW-2.2 | [ ] not started | med | high | Wider contract, mixed playlist, Orbit Drop core, bots and sim |
+| OW-2.3 | [ ] not started | med | high | Server, orbit data and the Orbit Drop leak test |
+| OW-2.4 | [ ] not started | med | high | Web: globe, light mode, home, descent, look |
+| OW-2.5 | [ ] not started | med | high | End-to-end, contrast, README and credits |
+
+## Checklist
+
+### Phase 1 — Setup, gev-kit and the import guard
+
+> verify: unit
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-2.1.1 — `npm run setup` in `game/` installs the root and `game/`; `gev-kit` package links `gods-eye-view` (done-when 1, 2)
+- [ ] OW-2.1.2 — A test fails if any file outside `gev-kit` imports GEV, if `gev-kit` reaches past GEV's published exports, or if GEV's own files outside `game/` differ from the recorded upstream commit.
+
+### Phase 2 — Wider contract, mixed playlist, Orbit Drop core, bots and sim
+
+> verify: unit
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-2.2.1 — Clue and answer tagged unions, playlist matches with a minigame per round; Classic and Country Rush move over with unchanged scoring; core stays pure.
+- [ ] OW-2.2.2 — One test match mixes Classic, Country Rush and Orbit Drop rounds and finishes with correct scores.
+- [ ] OW-2.2.3 — Orbit Drop in core: SGP4 ground track from frozen element sets at a shifted time, scoring, nothing secret in the public clue.
+- [ ] OW-2.2.4 — Bots play Orbit Drop with an along-track error model that shrinks with rating; 2,000 simulated Orbit Drop matches finish without error and stronger bots score higher on average.
+
+### Phase 3 — Server, orbit data and the Orbit Drop leak test
+
+> verify: unit
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-2.3.1 — The stand-in server and proto speak the playlist, serve element sets for the home screen and run Orbit Drop rounds.
+- [ ] OW-2.3.2 — The leak test covers Orbit Drop: before the reveal, no match message, file name or network request holds the answer or the satellite name, catalogue number, element set or true time.
+
+### Phase 4 — Web: globe, light mode, home, descent, look
+
+> verify: unit
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-2.4.1 — Shared design tokens, one-second intro card, dark text on the orange button.
+- [ ] OW-2.4.2 — Cesium globe through gev-kit with self-hosted Blue Marble and Black Marble, lazy loaded, no ion, no key; MapLibre globe as light mode; one guess message; plain message when neither runs.
+- [ ] OW-2.4.3 — Home in orbit with day and night line and moving satellites from the server's element sets; Classic and Orbit Drop rounds on the guess surface.
+- [ ] OW-2.4.4 — Descent reveal with arc, distance, score and credit, skippable, cut under reduced motion.
+
+### Phase 5 — End-to-end, contrast, README and credits
+
+> verify: unit
+> requires:
+>   skip_budget: 0
+
+- [ ] OW-2.5.1 — Playwright, headless, installing the browser itself, plays full Classic and Orbit Drop matches on the Cesium globe, checks a screenshot shows land and sea, and the descent ends within 50 km of the answer.
+- [ ] OW-2.5.2 — The same Classic match passes in light mode, and a network check shows Cesium's code is not downloaded there; the browser calls no address except the game's own server.
+- [ ] OW-2.5.3 — Text and buttons pass AA contrast in an automated check of the home, round and reveal screens.
+- [ ] OW-2.5.4 — `game/README.md` stays under one page and says how to set up, play each game and switch to light mode; every source is credited in the game; no non-commercial GEV dataset in `game/`; full `npm run setup` then `npm test` passes.
+
+## Key Files Reference
+
+| File | Role |
+|---|---|
+| (the plan names them) | |
+
+## Architecture Notes
+
+The ticket's description is the goal; `## Acceptance (ticket)` quotes its Done-when list.
