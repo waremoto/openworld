@@ -19,7 +19,7 @@ onMounted(async () => {
 
 <template>
   <template v-if="satellites">
-    <GlobeSurface v-if="surfaceMode === 'globe'" :key="'g'" mode="home" :locked="true" :satellites="satellites" @failed="surfaceFailed('globe')" />
-    <MapSurface v-else-if="surfaceMode === 'map'" :key="'m'" mode="home" :locked="true" :satellites="satellites" @failed="surfaceFailed('map')" />
+    <GlobeSurface v-if="surfaceMode === 'globe'" :key="'g'" mode="home" :locked="true" :satellites="satellites" @failed="surfaceFailed('globe', $event)" />
+    <MapSurface v-else-if="surfaceMode === 'map'" :key="'m'" mode="home" :locked="true" :satellites="satellites" @failed="surfaceFailed('map', $event)" />
   </template>
 </template>

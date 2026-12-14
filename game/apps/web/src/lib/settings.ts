@@ -53,7 +53,8 @@ export const surfaceMode = computed<SurfaceMode>(() => {
   return wanted;
 });
 
-export function surfaceFailed(mode: SurfaceMode): void {
+export function surfaceFailed(mode: SurfaceMode, reason = ''): void {
+  console.warn(`the ${mode} surface could not start${reason ? `: ${reason}` : ''}`);
   if (!failed.value.includes(mode)) failed.value = [...failed.value, mode];
 }
 

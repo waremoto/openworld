@@ -52,9 +52,9 @@ watch(
   },
 );
 
-function onFailed(): void {
+function onFailed(reason: string): void {
   ready.value = false;
-  surfaceFailed(surfaceMode.value);
+  surfaceFailed(surfaceMode.value, reason);
 }
 </script>
 

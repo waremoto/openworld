@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import type { GeoJSONSource, Map as MapLibreMap, Marker } from 'maplibre-gl';
 import type { LatLon } from '@openworld/core';
+import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import { mapStyle } from '../lib/mapStyle.ts';
 import { DESCENT_SECONDS, arcPoints } from '../lib/surface.ts';
 import type { Point, Reveal } from '../lib/surface.ts';
@@ -39,12 +40,14 @@ const empty = { type: 'FeatureCollection' as const, features: [] };
 onMounted(async () => {
   try {
     lib = await import('maplibre-gl');
+    // The build moves MapLibre's code into a chunk; its worker is a file of its own, found by this address instead.
+    lib.setWorkerUrl(new URL(workerUrl, location.href).href);
     const sun = subsolarPoint(Date.now());
     map = new lib.Map({
       container: el.value!,
       style: { ...mapStyle, projection: { type: 'globe' } },
       center: [sun.lon, props.mode === 'home' ? 18 : 15],
-      zoom: props.mode === 'home' ? 1.3 : 1.2,
+      zoom: props.mode === 'home' ? 1.6 : 1.2,
       attributionControl: false,
       renderWorldCopies: false,
     });
