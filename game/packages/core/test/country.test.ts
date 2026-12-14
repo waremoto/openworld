@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { countryRush, createRng, generateMatch, getMinigame, listMinigames } from '../src/index.ts';
 import type { BotSkill } from '../src/index.ts';
 import { testPool } from './pool.ts';
+import type { Round } from '../src/index.ts';
+
+const countryOf = (round: Round): string => {
+  if (round.answer.kind !== 'country') throw new Error('not a country answer');
+  return round.answer.country;
+};
 
 describe('Country Rush', () => {
   const pool = testPool(30);
@@ -20,7 +26,7 @@ describe('Country Rush', () => {
 
   it('the right country scores 5000 and a wrong one scores 0', () => {
     const [round] = generateMatch(countryRush, 'cr-score', 0.5, pool, 1);
-    const right = round!.clue.country;
+    const right = countryOf(round!);
     const wrong = right === 'FR' ? 'ES' : 'FR';
     expect(countryRush.score(round!, { kind: 'country', country: right }, 2000)).toBe(5000);
     expect(countryRush.score(round!, { kind: 'country', country: wrong }, 2000)).toBe(0);
@@ -31,8 +37,9 @@ describe('Country Rush', () => {
   it('the public clue has the country input kind and no answer', () => {
     const [round] = generateMatch(countryRush, 'cr-view', 0.5, pool, 1);
     const view = countryRush.clientView(round!);
+    expect(view.kind).toBe('image');
     expect(view.inputKind).toBe('country');
-    expect(JSON.stringify(view)).not.toContain(round!.clue.country);
+    expect(JSON.stringify(view)).not.toContain(countryOf(round!));
     expect(JSON.stringify(view)).not.toContain(round!.clue.id);
   });
 
@@ -44,9 +51,9 @@ describe('Country Rush', () => {
   it('a bot with certain skill names the right country and one with none names a confusable one', () => {
     const [round] = generateMatch(countryRush, 'cr-bot', 0.5, pool, 1);
     const right = countryRush.bot.guess(round!, skill(1), createRng(1));
-    expect(right).toEqual({ kind: 'country', country: round!.clue.country });
+    expect(right).toEqual({ kind: 'country', country: countryOf(round!) });
     const wrong = countryRush.bot.guess(round!, skill(0), createRng(1));
     expect(wrong.kind).toBe('country');
-    expect((wrong as { country: string }).country).not.toBe(round!.clue.country);
+    expect((wrong as { country: string }).country).not.toBe(countryOf(round!));
   });
 });

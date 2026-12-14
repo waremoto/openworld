@@ -116,7 +116,7 @@ Each box below, as the ticket's Done-when list states it.
 > requires:
 >   skip_budget: 0
 
-- [ ] OW-2.2.1 — Clue and answer tagged unions, playlist matches with a minigame per round; Classic and Country Rush move over with unchanged scoring; core stays pure.
+- [x] OW-2.2.1 — Clue and answer tagged unions, playlist matches with a minigame per round; Classic and Country Rush move over with unchanged scoring; core stays pure. — evidence: game/node_modules/.bin/vitest run --root game packages/core packages/proto: 33/33 passed, skipped=0, output sha256=a411c5d9352281f3b31b7527829efed2da706f4bdd39ecc607ea4a245872ef0f
 - [ ] OW-2.2.2 — One test match mixes Classic, Country Rush and Orbit Drop rounds and finishes with correct scores.
 - [ ] OW-2.2.3 — Orbit Drop in core: SGP4 ground track from frozen element sets at a shifted time, scoring, nothing secret in the public clue.
 - [ ] OW-2.2.4 — Bots play Orbit Drop with an along-track error model that shrinks with rating; 2,000 simulated Orbit Drop matches finish without error and stronger bots score higher on average.
