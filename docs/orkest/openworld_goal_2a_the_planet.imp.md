@@ -108,7 +108,7 @@ Each box below, as the ticket's Done-when list states it.
 >   skip_budget: 0
 
 - [x] OW-2.1.1 — `npm run setup` in `game/` installs the root and `game/`; `gev-kit` package links `gods-eye-view` (done-when 1, 2) — evidence: game/node_modules/.bin/vitest run --root game tests/gev-boundary.test.ts: 11/11 passed, skipped=0, output sha256=ce483598f7c84c4878e66ff014ec1bcd628e5bddb594628e99c5b4025c0e0667
-- [ ] OW-2.1.2 — A test fails if any file outside `gev-kit` imports GEV, if `gev-kit` reaches past GEV's published exports, or if GEV's own files outside `game/` differ from the recorded upstream commit.
+- [x] OW-2.1.2 — A test fails if any file outside `gev-kit` imports GEV, if `gev-kit` reaches past GEV's published exports, or if GEV's own files outside `game/` differ from the recorded upstream commit. — evidence: game/node_modules/.bin/vitest run --root game tests/gev-boundary.test.ts: 11/11 passed, skipped=0, output sha256=ce483598f7c84c4878e66ff014ec1bcd628e5bddb594628e99c5b4025c0e0667 (reused from verify 5c3b5801-4967-4652-95e7-93f33bfcd17d)
 
 ### Phase 2 — Wider contract, mixed playlist, Orbit Drop core, bots and sim
 
