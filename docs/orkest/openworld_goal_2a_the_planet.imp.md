@@ -128,7 +128,7 @@ Each box below, as the ticket's Done-when list states it.
 >   skip_budget: 0
 
 - [x] OW-2.3.1 — The stand-in server and proto speak the playlist, serve element sets for the home screen and run Orbit Drop rounds. — evidence: game/node_modules/.bin/vitest run --root game apps/server/test/mixed.test.ts apps/server/test/orbits-route.test.ts apps/server/test/match.test.ts: 12/12 passed, skipped=0, output sha256=36ee4ee73e202e14e7564726ef3cf642fe9b5cdb517e90218191b42d6b14b91b (reused from verify 45a19e59-6d4e-4dd6-9671-8cf61d2588aa)
-- [ ] OW-2.3.2 — The leak test covers Orbit Drop: before the reveal, no match message, file name or network request holds the answer or the satellite name, catalogue number, element set or true time.
+- [x] OW-2.3.2 — The leak test covers Orbit Drop: before the reveal, no match message, file name or network request holds the answer or the satellite name, catalogue number, element set or true time. — evidence: game/node_modules/.bin/vitest run --root game apps/server/test/orbit-leak.test.ts apps/server/test/leak.test.ts: 11/11 passed, skipped=0, output sha256=4b856eb40392576cd675ea3cdc8a1102f2320118b2fd8700a38c40a124cf8a42
 
 ### Phase 4 — Web: globe, light mode, home, descent, look
 
