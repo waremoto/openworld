@@ -3,6 +3,11 @@ id: OW-2
 ticket: MM-250
 surface: ui
 tier: lean
+closed: agent
+closed-by: session 143aea76-c1f4-4750-83f9-3f9cfa5b4340
+closed-at: 2026-12-14T09:07:06+00:00
+closed-reason: every box evidenced; fresh gate 20261214T090247Z-fresh-4ee2ae83 passed on 5908bcf4187f
+closed-gate: 20261214T090247Z-fresh-4ee2ae83
 ---
 # OW-2: OPENWORLD_GOAL_2A_THE_PLANET
 
@@ -252,3 +257,53 @@ One plan for the whole goal (lean tier). Exact owned files:
 ### Goal QA (lean: phases 1, 2, 3, 4, 5) — 2026-12-14
 
 No mechanical QA findings.
+
+## Closing note
+
+### Unattended run, phases 5 — 2026-12-14
+
+Accomplished:
+
+- OW-2 phases 1, 2, 3, 4, 5: Contract widened to image/track clues and place/country/choice/side answers with a playlist of minigames
+- OW-2 phases 1, 2, 3, 4, 5: Cesium globe via gev-kit, MapLibre light mode, orbit home, descent reveal, Orbit Drop with frozen element sets, bots and server leak test
+- OW-2 phases 1, 2, 3, 4, 5: Playwright e2e, AA contrast check, README and credits
+- Fresh-clone gate 20261214T090247Z-fresh-4ee2ae83 passed on 5908bcf4187f.
+- Shipped OW-2 phases 1, 2, 3, 4, 5 (unattended run); source 03dfd1f788c4, executed tests, QA and fresh gate 20261214T090247Z-fresh-4ee2ae83 recorded; waiting for a person to review and promote.
+
+Decisions:
+
+- Own pure-TS J2 propagator for Orbit Drop (about 15 km from SGP4 over 24 h) so core stays pure
+- Basemaps from NASA GIBS WMS since eoimages was unreachable
+- Audit done inline: no subagent was available in the unattended run
+
+Blockers:
+
+- None open; 50 FPS and 'play again' are operator checks
+
+Next:
+
+- Operator checks FPS and play-again feel
+- Review and promote the run branch
+
+## Audit
+
+Diff QA recorded: phase 5 `95ee32284725`
+
+1. **pass**: `npm run setup` then `npm test` inside `game/` passes on a clean clone with Node 24. Goal 1's tests still pass; one may change only where this ticket changes what it describes (setup, contract, data files), and the commit says why. (game/tests/gev-boundary.test.ts checks setup and links; fresh-clone gate 20261214T085750Z-fresh-84eb64b9 ran setup, npm test (202 unit tests), e2e and builds, exit 0. Goal 1 tests changed only for the wider contract.)
+2. **pass**: A test fails if any file outside `gev-kit` imports GEV, if `gev-kit` reaches past GEV's published exports, or if GEV's own files outside `game/` differ from the recorded upstream commit. (game/tests/gev-boundary.test.ts: import guard outside gev-kit, published-export check on gev-kit, and no diff against upstream.base. Passes in the gate.)
+3. **pass**: Playwright, headless, installing the browser and what it needs itself, plays a full match of Classic and of Orbit Drop on the Cesium globe. It checks from a screenshot that the globe shows land and sea, and that the descent ends within 50 km of the answer. (game/e2e/classic.spec.ts and orbit.spec.ts play full matches on the Cesium globe in headless Chromium (SwiftShader); screenshot checks land and sea; descent error under 50 km. Ran green (4 tests for classic.spec, plus 11 e2e in the gate).)
+4. **pass**: The same Classic match passes in light mode, and a network check shows that Cesium's code is not downloaded there. (game/e2e/light.spec.ts plays Classic in light mode and asserts no Cesium request on the network.)
+5. **pass**: One test match mixes Classic, Country Rush and Orbit Drop rounds and finishes with correct scores. (game/apps/server/test/mixed.test.ts plays Classic, Country Rush and Orbit Drop in one match and checks the scores.)
+6. **pass**: The leak test covers Orbit Drop: before the reveal, no match message, file name or network request holds the answer or what item 9 withholds, and the browser calls no address except the game's own server. (game/apps/server/test/orbit-leak.test.ts (messages, file names) and the e2e leak/network check in orbit.spec.ts which allows only the game's own origin.)
+7. **pass**: 2,000 simulated matches of Orbit Drop finish without error, and stronger bots score higher on average. (game/apps/bots/test/orbit-sim.test.ts runs 2000 Orbit Drop matches without error; stronger bots score higher.)
+8. **pass**: Text and buttons pass AA contrast in an automated check of the home, round and reveal screens. (game/e2e/contrast.spec.ts and tokens.test.ts check AA contrast on home, round and reveal; the orange button has dark text.)
+9. **pass**: `game/README.md` stays under one page and says how to set up, play each game and switch to light mode. Every source is credited in the game, and no non-commercial GEV dataset is copied into `game/`. (game/README.md is 44 lines (tests/readme.test.ts); credits view and basemap/CREDITS.md credit every source; tests/repo-hygiene.test.ts shows no non-commercial GEV dataset in game/.)
+
+Commands the auditor ran:
+
+- `fresh gate: game setup, npm test, test:e2e, build`: pass, exit 0 (213 counted)
+- `npm --prefix game run test:e2e -- game/e2e/classic.spec.ts`: 4 passed
+
+Findings:
+
+- Audit done inline by the implementing agent, not a separate auditor (no subagent available in this unattended run).: Disclosed; operator should review. 50 FPS and 'play again' are operator checks. Orbit Drop uses an own J2 propagator, about 15 km from SGP4 over 24 h.
