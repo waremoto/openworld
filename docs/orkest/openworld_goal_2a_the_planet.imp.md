@@ -7,6 +7,7 @@ tier: lean
 # OW-2: OPENWORLD_GOAL_2A_THE_PLANET
 
 > Updated: 2026-12-14
+> Staffing: auto; coordinator on the session's model does the work; the coordinator audits its own diff against the "Done when" list; one worker: no subagents in this run.
 
 ## AI Continuation Prompt
 
@@ -132,6 +133,7 @@ Each box below, as the ticket's Done-when list states it.
 ### Phase 4 — Web: globe, light mode, home, descent, look
 
 > verify: unit
+> visible: screen game/e2e/classic.spec.ts
 > requires:
 >   skip_budget: 0
 
@@ -160,3 +162,44 @@ Each box below, as the ticket's Done-when list states it.
 ## Architecture Notes
 
 The ticket's description is the goal; `## Acceptance (ticket)` quotes its Done-when list.
+
+## Plan — all
+
+## Plan: OPENWORLD Goal 2a, the planet
+
+Staffing: one worker (no subagents), session model.
+
+### Design
+
+- `game/packages/gev-kit`: the only importer of `gods-eye-view` (and Cesium), linked as `file:../../..`; `npm run setup`
+  installs the root with `--omit=dev`, then `game/`. `tests/gev-boundary.test.ts` guards imports, published exports and
+  untouched upstream files. `globe.ts` (Cesium through GEV's `application/viewer`) is dynamically imported.
+- Contract (`packages/core`, `packages/proto`): `Clue` = `image | track` (tagged on `kind`), `Answer` = `place | country |
+  choice | side`, `Guess` adds `choice` and `side`, `Round` carries its `answer`, its public `view` and its `credit`;
+  a match is a playlist of minigame ids. Classic and Country Rush keep their scoring byte for byte.
+- Orbit Drop: `core/src/orbit.ts` is a pure J2-secular Kepler propagator over TLE element sets (no dependencies);
+  `core/src/orbit-drop.ts` picks a satellite from the private orbit pool, shifts the time randomly from the seed, and
+  publishes only a list of past ground-track points plus "N minutes later". The server keeps name, catalogue number,
+  element set and true time; the reveal sends the answer, the future path and the satellite's name.
+- Server: playlist `start_match`, element sets for the home screen from a pool disjoint from the Orbit Drop pool
+  (`GET /api/orbits`), orbit pool in `apps/server/data/orbits.json` (CelesTrak GP, frozen 2026-12-14).
+- Bots: Orbit Drop error model, mostly along the track, shrinking with Elo; `sim --minigame orbit`.
+- Web: shared tokens, intro card, `GuessSurface` with Cesium (lazy) and MapLibre-globe implementations, orbit home,
+  descent reveal. Cesium assets are copied by a small Vite plugin; basemaps self-hosted in `apps/web/public/basemap`.
+- Tests: vitest units, leak test, 2,000-match sim, Playwright e2e (globe, light mode, network check, contrast).
+
+### Phases
+
+1. gev-kit, setup script, boundary test.
+2. Contract, playlist, Orbit Drop core, mixed-match test, bot policy and Orbit Drop simulation.
+3. Server and proto for playlists and orbits, Orbit Drop leak test.
+4. Web: look, globe, light mode, home, descent.
+5. End to end, contrast, README and credits, full gate.
+
+One plan for the whole goal (lean tier). Exact owned files:
+
+- Phase 1: `game/package-lock.json`, `game/package.json`, `game/packages/gev-kit/package.json`, `game/packages/gev-kit/src/index.ts`, `game/packages/gev-kit/tsconfig.json`, `game/tests/gev-boundary.test.ts`
+- Phase 2: `game/apps/bots/src/client.ts`, `game/apps/bots/src/sim-cli.ts`, `game/apps/bots/src/sim.ts`, `game/apps/bots/test/client.test.ts`, `game/apps/bots/test/orbit-sim.test.ts`, `game/apps/bots/test/persona.test.ts`, `game/apps/bots/test/sim.test.ts`, `game/packages/core/src/classic.ts`, `game/packages/core/src/country.ts`, `game/packages/core/src/index.ts`, `game/packages/core/src/orbit-drop.ts`, `game/packages/core/src/orbit.ts`, `game/packages/core/src/registry.ts`, `game/packages/core/src/types.ts`, `game/packages/core/test/classic.test.ts`, `game/packages/core/test/country.test.ts`, `game/packages/core/test/orbit-drop.test.ts`, `game/packages/core/test/orbit.test.ts`, `game/packages/core/test/playlist.test.ts`, `game/packages/core/test/pool.ts`, `game/packages/proto/src/messages.ts`, `game/packages/proto/test/messages.test.ts`
+- Phase 3: `game/apps/server/data/orbits.json`, `game/apps/server/src/match.ts`, `game/apps/server/src/orbits.ts`, `game/apps/server/src/pool.ts`, `game/apps/server/src/server.ts`, `game/apps/server/test/helpers.ts`, `game/apps/server/test/leak.test.ts`, `game/apps/server/test/match.test.ts`, `game/apps/server/test/mixed.test.ts`, `game/apps/server/test/orbit-leak.test.ts`, `game/apps/server/test/orbits-route.test.ts`, `game/tests/recon.test.ts`
+- Phase 4: `game/apps/web/index.html`, `game/apps/web/package.json`, `game/apps/web/public/basemap/CREDITS.md`, `game/apps/web/public/basemap/black-marble.jpg`, `game/apps/web/public/basemap/blue-marble.jpg`, `game/apps/web/src/App.vue`, `game/apps/web/src/components/CreditsView.vue`, `game/apps/web/src/components/FinalView.vue`, `game/apps/web/src/components/GlobeSurface.vue`, `game/apps/web/src/components/GuessMap.vue`, `game/apps/web/src/components/HomeView.vue`, `game/apps/web/src/components/IntroCard.vue`, `game/apps/web/src/components/MapSurface.vue`, `game/apps/web/src/components/NoSurface.vue`, `game/apps/web/src/components/OrbitHome.vue`, `game/apps/web/src/components/ResultMap.vue`, `game/apps/web/src/components/ResultView.vue`, `game/apps/web/src/components/RoundView.vue`, `game/apps/web/src/components/TrackView.vue`, `game/apps/web/src/env.d.ts`, `game/apps/web/src/lib/capability.ts`, `game/apps/web/src/lib/cesiumAssets.ts`, `game/apps/web/src/lib/connection.ts`, `game/apps/web/src/lib/credits.ts`, `game/apps/web/src/lib/mapStyle.ts`, `game/apps/web/src/lib/settings.ts`, `game/apps/web/src/lib/surface.ts`, `game/apps/web/src/stores/match.ts`, `game/apps/web/src/style.css`, `game/apps/web/src/tokens.css`, `game/apps/web/test/capability.test.ts`, `game/apps/web/test/result.test.ts`, `game/apps/web/test/store.test.ts`, `game/apps/web/test/tokens.test.ts`, `game/apps/web/vite.config.ts`, `game/packages/gev-kit/src/globe.ts`
+- Phase 5 (goal boundary): `game/README.md`, `game/apps/bots/src/client.ts`, `game/apps/bots/src/sim-cli.ts`, `game/apps/bots/src/sim.ts`, `game/apps/bots/test/client.test.ts`, `game/apps/bots/test/orbit-sim.test.ts`, `game/apps/bots/test/persona.test.ts`, `game/apps/bots/test/sim.test.ts`, `game/apps/server/data/orbits.json`, `game/apps/server/src/match.ts`, `game/apps/server/src/orbits.ts`, `game/apps/server/src/pool.ts`, `game/apps/server/src/server.ts`, `game/apps/server/test/helpers.ts`, `game/apps/server/test/leak.test.ts`, `game/apps/server/test/match.test.ts`, `game/apps/server/test/mixed.test.ts`, `game/apps/server/test/orbit-leak.test.ts`, `game/apps/server/test/orbits-route.test.ts`, `game/apps/web/index.html`, `game/apps/web/package.json`, `game/apps/web/public/basemap/CREDITS.md`, `game/apps/web/public/basemap/black-marble.jpg`, `game/apps/web/public/basemap/blue-marble.jpg`, `game/apps/web/src/App.vue`, `game/apps/web/src/components/CreditsView.vue`, `game/apps/web/src/components/FinalView.vue`, `game/apps/web/src/components/GlobeSurface.vue`, `game/apps/web/src/components/GuessMap.vue`, `game/apps/web/src/components/HomeView.vue`, `game/apps/web/src/components/IntroCard.vue`, `game/apps/web/src/components/MapSurface.vue`, `game/apps/web/src/components/NoSurface.vue`, `game/apps/web/src/components/OrbitHome.vue`, `game/apps/web/src/components/ResultMap.vue`, `game/apps/web/src/components/ResultView.vue`, `game/apps/web/src/components/RoundView.vue`, `game/apps/web/src/components/TrackView.vue`, `game/apps/web/src/env.d.ts`, `game/apps/web/src/lib/capability.ts`, `game/apps/web/src/lib/cesiumAssets.ts`, `game/apps/web/src/lib/connection.ts`, `game/apps/web/src/lib/credits.ts`, `game/apps/web/src/lib/mapStyle.ts`, `game/apps/web/src/lib/settings.ts`, `game/apps/web/src/lib/surface.ts`, `game/apps/web/src/stores/match.ts`, `game/apps/web/src/style.css`, `game/apps/web/src/tokens.css`, `game/apps/web/test/capability.test.ts`, `game/apps/web/test/result.test.ts`, `game/apps/web/test/store.test.ts`, `game/apps/web/test/tokens.test.ts`, `game/apps/web/vite.config.ts`, `game/docs/recon.md`, `game/e2e/classic.spec.ts`, `game/e2e/contrast.spec.ts`, `game/e2e/helpers.ts`, `game/e2e/light.spec.ts`, `game/e2e/orbit.spec.ts`, `game/package-lock.json`, `game/package.json`, `game/packages/core/src/classic.ts`, `game/packages/core/src/country.ts`, `game/packages/core/src/index.ts`, `game/packages/core/src/orbit-drop.ts`, `game/packages/core/src/orbit.ts`, `game/packages/core/src/registry.ts`, `game/packages/core/src/types.ts`, `game/packages/core/test/classic.test.ts`, `game/packages/core/test/country.test.ts`, `game/packages/core/test/orbit-drop.test.ts`, `game/packages/core/test/orbit.test.ts`, `game/packages/core/test/playlist.test.ts`, `game/packages/core/test/pool.ts`, `game/packages/gev-kit/package.json`, `game/packages/gev-kit/src/globe.ts`, `game/packages/gev-kit/src/index.ts`, `game/packages/gev-kit/tsconfig.json`, `game/packages/proto/src/messages.ts`, `game/packages/proto/test/messages.test.ts`, `game/playwright.config.ts`, `game/scripts/e2e.mjs`, `game/tests/gev-boundary.test.ts`, `game/tests/readme.test.ts`, `game/tests/recon.test.ts`, `game/tests/repo-hygiene.test.ts`, `game/tests/workspace.test.ts`
