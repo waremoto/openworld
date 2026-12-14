@@ -11,7 +11,8 @@
     "test:e2e": "node scripts/e2e.mjs",
     "test:all": "npm test && npm run test:e2e",
     "upstream": "node scripts/upstream.mjs",
-    "setup": "npm --prefix .. ci --omit=dev && npm ci"
+    "setup": "npm --prefix .. ci --omit=dev && npm ci",
+    "build": "npm run build -w apps/web"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
