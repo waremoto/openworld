@@ -280,7 +280,7 @@ def spawn_latency():
 
 def build_verdict(repo, rundir, meta, runtime, code, outcome_hint=None, started_at=None):
     text = read_log(rundir)
-    counts = runtime.test_counts(text)
+    counts = runtime.chain_counts(meta.get('argv'), text)
     head_end = head_of(repo)
     flags = outcome_hint or {}
     session = meta.get('session')
@@ -586,9 +586,21 @@ def supervise(rundir, runtime):
             release_active(rundir.parent, meta)
             release_slot(slot, meta['id'])
             return 127
+    # GDE-32: commands joined by a `&&` argument run in order, each without a shell; the first failure ends the gate.
+    chain, place = runtime.split_chain(meta['argv']), [workdir]
+
+    def launch():
+        words = chain.pop(0)
+        while words[0] == 'cd' and len(words) == 2 and chain:
+            place[0] = place[0] / words[1]
+            words = chain.pop(0)
+        if chain or place[0] != workdir or runtime.CHAIN in meta['argv']:
+            log.write(('orkest gate runs: %s\n' % runtime.quoted(words)).encode('utf-8'))
+            log.flush()
+        return subprocess.Popen(runtime.direct_argv(words), cwd=str(place[0]), stdin=subprocess.DEVNULL, stdout=log,
+                                stderr=subprocess.STDOUT, **kwargs)
     try:
-        child = subprocess.Popen(meta['argv'], cwd=str(workdir), stdin=subprocess.DEVNULL, stdout=log,
-                                 stderr=subprocess.STDOUT, **kwargs)
+        child = launch()
     except OSError as error:
         log.close()
         if fresh_base:
@@ -605,7 +617,19 @@ def supervise(rundir, runtime):
         write_json(rundir / 'run.json', meta)
         while True:
             code = child.poll()
+            if code == 0 and chain and not (rundir / 'cancel').exists():
+                try:
+                    child = launch()
+                except OSError as error:
+                    log.write(('orkest gate: %s\n' % error).encode('utf-8'))
+                    code = 127
+                    break
+                meta = dict(meta, child_pid=child.pid, child_start=proc_start(child.pid))
+                write_json(rundir / 'run.json', meta)
+                continue
             if code is not None:
+                if code == 0 and chain:  # cancelled between two commands: the rest never ran
+                    flags['killed'] = True
                 break
             tick = time.time()
             if tick - last_beat >= HEARTBEAT_S:
@@ -739,6 +763,8 @@ def run(repo, options, runtime):
     argv = list(options.get('gate_command') or [])
     if not argv or any(not isinstance(a, str) or not a for a in argv):
         raise ValueError('gate run needs a command after --')
+    if not all(runtime.split_chain(argv)):
+        raise ValueError("gate run: a '&&' argument needs a command on both sides")
     name = options.get('name') or re.sub(r'[^a-z0-9-]+', '-', Path(argv[0]).stem.lower()).strip('-')[:40] or 'gate'
     if not NAME.fullmatch(name):
         raise ValueError('Gate name must be lowercase letters, digits and dashes')
@@ -751,6 +777,8 @@ def run(repo, options, runtime):
             if requires:
                 import orkest_prep
                 orkest_prep.refuse_unless_ready(repo, requires)
+    if options.get('fresh') and phases:
+        runtime.refuse_useless_gate(repo, phases, argv, runtime.session_id(options))
     single = phases[0] if len(phases) == 1 else None
     root = gates_root(repo, runtime)
     root.mkdir(parents=True, exist_ok=True)
@@ -809,7 +837,7 @@ def run(repo, options, runtime):
     process, detached = start_supervisor(rundir, repo, meta)
     meta = dict(meta, supervisor_pid=process.pid, supervisor_start=proc_start(process.pid), detached=detached)
     write_json(rundir / 'run.json', meta)
-    return wait(repo, gate_id, options.get('max_wait', DEFAULT_WAIT_S), runtime)
+    return wait(repo, gate_id, options.get('max_wait'), runtime, options)
 
 
 def phase_requires(repo, phase, runtime):
@@ -842,7 +870,16 @@ def supersede(repo, rundir, runtime):
     cancel(repo, rundir.name, runtime, wait_s=10)
 
 
-def wait(repo, ident, max_s, runtime):
+def wait(repo, ident, max_s, runtime, options):
+    """Block for the verdict, or answer `gate-running` after `max_s`. An unattended run comes back before its tool's own
+    limit ends the call, and is told to call again and not to wait in the background (GDE-32)."""
+    try:
+        headless = ((runtime.active_state(repo, runtime.session_id(options)).get('options') or {}).get('lane') or
+                    runtime.lane(options)) == 'unattended'
+    except (ValueError, OSError):
+        headless = False
+    if max_s is None:
+        max_s = runtime.unattended_wait() if headless else DEFAULT_WAIT_S
     root = gates_root(repo, runtime)
     rundir = resolve(root, ident)
     deadline = time.time() + max(0, float(max_s))
@@ -852,7 +889,7 @@ def wait(repo, ident, max_s, runtime):
             return dict(action='gate-verdict', **gate_view(rundir, verdict))
         if time.time() >= deadline:
             entry = row(repo, rundir, runtime)
-            return dict(action='gate-running', **entry)
+            return dict(action='gate-running', **entry, **(dict(waiting=runtime.WAITING) if headless else {}))
         time.sleep(0.25)
 
 
@@ -959,8 +996,7 @@ def command(repo, options, runtime):
         if not rest:
             raise ValueError('gate wait needs an id or name')
         with runtime.LockRefresher(repo, runtime.session_id(options)):  # a blocked owner is still a live owner
-            return wait(repo, rest[0], options.get('max_s') if options.get('max_s') is not None else DEFAULT_WAIT_S,
-                        runtime)
+            return wait(repo, rest[0], options.get('max_s'), runtime, options)
     if sub == 'cancel':
         if not rest:
             raise ValueError('gate cancel needs an id or name')
