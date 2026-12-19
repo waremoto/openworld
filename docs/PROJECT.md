@@ -4,17 +4,17 @@
 
 ## At a glance
 
-_Generated 2026-12-12 by `orkest.py roadmap` from the trackers. Edit outside the markers; this block is rewritten._
+_Generated 2026-12-18 by `orkest.py roadmap` from the trackers. Edit outside the markers; this block is rewritten._
 
-**Current state (2026-12-12).** 0 live trackers, 0 of 0 boxes done; 0 running, 0 queued, 0 blocked, 0 in backlog; 1 promoted.
+**Current state (2026-12-18).** 0 live trackers, 0 of 0 boxes done; 0 running, 0 queued, 0 blocked, 0 in backlog; 2 promoted.
 
 Next: nothing queued.
 
-Last promotions: OW-1: OPENWORLD_GOAL1 (2026-12-11).
+Last promotions: OW-2: OPENWORLD_GOAL_2A_THE_PLANET (2026-12-14); OW-1: OPENWORLD_GOAL1 (2026-12-11).
 
 ```mermaid
 pie showData title Trackers by column
-    "done" : 1
+    "done" : 2
 ```
 
 <!-- orkest:roadmap:end -->
