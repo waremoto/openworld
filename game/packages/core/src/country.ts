@@ -5,18 +5,21 @@ export const countryRush: Minigame = {
   id: 'country',
   durationMs: 15_000,
   inputKind: 'country',
+  clueKind: 'image',
   generate(seed, difficulty, cluePool) {
-    return makeRound('country', seed, difficulty, cluePool);
+    const round = makeRound('country', seed, difficulty, cluePool);
+    const country = round.answer.kind === 'place' ? (round.answer.country ?? '') : '';
+    return { ...round, answer: { kind: 'country', country } };
   },
   clientView(round) {
-    return { minigameId: 'country', inputKind: 'country', durationMs: 15_000, mediaKey: round.mediaKey, prompt: 'Which country is this?' };
+    return { kind: 'image', minigameId: 'country', inputKind: 'country', durationMs: 15_000, mediaKey: round.mediaKey, prompt: 'Which country is this?' };
   },
   score(round, guess) {
-    return guess.kind === 'country' && guess.country === round.clue.country ? 5000 : 0;
+    return guess.kind === 'country' && round.answer.kind === 'country' && guess.country === round.answer.country ? 5000 : 0;
   },
   bot: {
     guess(round, skill, rng) {
-      const truth = round.clue.country;
+      const truth = round.answer.kind === 'country' ? round.answer.country : '';
       return { kind: 'country', country: rng.next() < skill.pCountry ? truth : skill.confuse(truth, rng) };
     },
   },

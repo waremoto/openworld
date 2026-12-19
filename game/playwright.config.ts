@@ -8,11 +8,17 @@ const web = `http://127.0.0.1:${WEB_PORT}`;
 
 export default defineConfig({
   testDir: 'e2e',
-  timeout: 90_000,
-  expect: { timeout: 15_000 },
+  timeout: 240_000,
+  expect: { timeout: 20_000 },
   workers: 1,
   reporter: 'list',
-  use: { baseURL: web, headless: true, viewport: { width: 1280, height: 800 } },
+  use: {
+    baseURL: web,
+    headless: true,
+    viewport: { width: 1280, height: 800 },
+    // Headless Chromium draws WebGL in software (SwiftShader) when no GPU is there.
+    launchOptions: { args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] },
+  },
   webServer: [
     {
       command: 'npm run dev -w apps/server',
@@ -22,11 +28,12 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: 'npm run dev -w apps/web',
+      // The production build, so what the network check sees is what players get: Cesium in its own lazy chunk.
+      command: 'npm run build -w apps/web && npm run preview -w apps/web',
       url: web,
       env: { OW_SERVER: server, OW_WEB_PORT: String(WEB_PORT) },
       reuseExistingServer: false,
-      timeout: 60_000,
+      timeout: 240_000,
     },
   ],
 });

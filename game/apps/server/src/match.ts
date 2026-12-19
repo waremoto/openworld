@@ -1,5 +1,5 @@
-import { countryByCode, haversineKm } from '@openworld/core';
-import type { Guess, Minigame, Round } from '@openworld/core';
+import { countryByCode, getMinigame, haversineKm } from '@openworld/core';
+import type { Guess, Round } from '@openworld/core';
 import { resolveAiTag } from '@openworld/proto';
 import type { AiTagMode, PlayerPublic, ServerMessage } from '@openworld/proto';
 
@@ -13,12 +13,12 @@ export interface Seat {
 
 export interface MatchConfig {
   id: string;
-  minigame: Minigame;
+  /** The playlist: every round names its own minigame. */
   rounds: Round[];
   /** Seats needed before the match starts. */
   expected: number;
   aiTagMode: AiTagMode;
-  /** Overrides the minigame's round time, in ms. */
+  /** Overrides each minigame's round time, in ms. */
   roundMs?: number;
   /** Longest wait for `ready` after a reveal before the next round starts anyway, in ms. */
   revealMs?: number;
@@ -33,10 +33,44 @@ interface SeatState {
   guess?: { guess: Guess; elapsedMs: number };
 }
 
+/** The truth of a round for the reveal, with the credit of its source. Only ever built after every guess is in. */
+function revealAnswer(round: Round): Extract<ServerMessage, { t: 'round_result' }>['answer'] {
+  const { licence, attribution } = round.credit;
+  const a = round.answer;
+  switch (a.kind) {
+    case 'place':
+      return {
+        kind: 'place',
+        lat: a.lat,
+        lon: a.lon,
+        ...(a.country ? { country: a.country, countryName: countryByCode(a.country)?.name ?? a.country } : {}),
+        ...(round.label ? { label: round.label } : {}),
+        ...(a.path ? { path: a.path.map(([lat, lon]) => [lat, lon] as [number, number]) } : {}),
+        licence,
+        attribution,
+      };
+    case 'country':
+      return { kind: 'country', country: a.country, countryName: countryByCode(a.country)?.name ?? a.country, licence, attribution };
+    case 'choice':
+      return { kind: 'choice', index: a.index, licence, attribution };
+    case 'side':
+      return { kind: 'side', side: a.side, licence, attribution };
+  }
+}
+
+/** What an authenticated bot is told about a round, to sample its error model from. */
+function botTruth(round: Round): Extract<ServerMessage, { t: 'bot_hint' }>['truth'] {
+  const difficulty = round.clue.difficulty ?? 0.5;
+  const a = round.answer;
+  if (a.kind === 'place') {
+    return { lat: a.lat, lon: a.lon, country: a.country ?? '', difficulty, ...(a.headingDeg !== undefined ? { headingDeg: a.headingDeg } : {}) };
+  }
+  const at = round.clue.kind === 'image' ? round.clue : { lat: 0, lon: 0 };
+  return { lat: at.lat, lon: at.lon, country: a.kind === 'country' ? a.country : '', difficulty };
+}
+
 /** Grace for network delay on top of the round time. */
 const LATE_GRACE_MS = 750;
-
-const GUESS_KIND_FOR_INPUT: Record<string, Guess['kind']> = { pin: 'pin', country: 'country' };
 
 /**
  * One authoritative match. The answer stays in `config.rounds`; clients get `clientView` until the reveal, and every
@@ -60,8 +94,14 @@ export class Match {
     return this.states.length;
   }
 
+  private minigame(round: Round) {
+    const minigame = getMinigame(round.minigameId);
+    if (!minigame) throw new Error(`unknown minigame "${round.minigameId}"`);
+    return minigame;
+  }
+
   private get roundMs(): number {
-    return this.config.roundMs ?? this.config.minigame.durationMs;
+    return this.config.roundMs ?? this.minigame(this.config.rounds[this.index]!).durationMs;
   }
 
   private players(viewer: Seat): PlayerPublic[] {
@@ -86,7 +126,7 @@ export class Match {
     this.broadcast((viewer) => ({
       t: 'match_started',
       matchId: this.config.id,
-      minigame: this.config.minigame.id as 'classic' | 'country',
+      playlist: this.config.rounds.map((r) => r.minigameId as 'classic' | 'country' | 'orbit'),
       rounds: this.config.rounds.length,
       players: this.players(viewer),
     }));
@@ -98,7 +138,7 @@ export class Match {
     this.phase = 'guessing';
     this.roundStartedAt = Date.now();
     const round = this.config.rounds[index]!;
-    const clue = this.config.minigame.clientView(round);
+    const clue = this.minigame(round).clientView(round);
     for (const s of this.states) {
       s.guess = undefined;
       s.ready = s.seat.isBot;
@@ -113,8 +153,7 @@ export class Match {
     // Only authenticated bot sessions get the truth, to sample their error model from.
     for (const s of this.states) {
       if (s.connected && s.seat.isBot) {
-        const { lat, lon, country, difficulty } = round.clue;
-        s.seat.send({ t: 'bot_hint', round: index + 1, truth: { lat, lon, country, difficulty: difficulty ?? 0.5 } });
+        s.seat.send({ t: 'bot_hint', round: index + 1, truth: botTruth(round) });
       }
     }
     this.timer = setTimeout(() => this.finishRound(), this.roundMs);
@@ -126,7 +165,7 @@ export class Match {
     if (!state) return 'not_in_match';
     if (this.phase !== 'guessing') return 'not_guessing';
     if (round !== this.index + 1) return 'wrong_round';
-    if (GUESS_KIND_FOR_INPUT[this.config.minigame.inputKind] !== guess.kind) return 'wrong_kind';
+    if (this.minigame(this.config.rounds[this.index]!).inputKind !== guess.kind) return 'wrong_kind';
     if (state.guess) return 'already_guessed';
     const elapsedMs = Date.now() - this.roundStartedAt;
     if (elapsedMs > this.roundMs + LATE_GRACE_MS) return 'too_late';
@@ -141,31 +180,24 @@ export class Match {
     clearTimeout(this.timer);
     this.phase = 'reveal';
     const round = this.config.rounds[this.index]!;
-    const truth = round.clue;
+    const minigame = this.minigame(round);
     const results = this.states.map((s) => {
-      const score = s.guess ? this.config.minigame.score(round, s.guess.guess, s.guess.elapsedMs) : 0;
+      const score = s.guess ? minigame.score(round, s.guess.guess, s.guess.elapsedMs) : 0;
       s.total += score;
-      const g = s.guess?.guess;
+      const g = s.guess?.guess ?? null;
       return {
         playerId: s.seat.id,
-        guess: g && (g.kind === 'pin' || g.kind === 'country') ? g : null,
+        guess: g,
         score,
         total: s.total,
-        distanceKm: g?.kind === 'pin' ? haversineKm(truth.lat, truth.lon, g.lat, g.lon) : null,
+        distanceKm: g?.kind === 'pin' && round.answer.kind === 'place' ? haversineKm(round.answer.lat, round.answer.lon, g.lat, g.lon) : null,
       };
     });
     this.broadcast((viewer) => ({
       t: 'round_result',
       matchId: this.config.id,
       round: this.index + 1,
-      answer: {
-        lat: truth.lat,
-        lon: truth.lon,
-        country: truth.country,
-        countryName: countryByCode(truth.country)?.name ?? truth.country,
-        licence: truth.licence,
-        attribution: truth.attribution,
-      },
+      answer: revealAnswer(round),
       players: this.players(viewer),
       results,
     }));

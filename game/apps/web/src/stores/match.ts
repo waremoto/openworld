@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import type { PlayerPublic, ServerMessage } from '@openworld/proto';
+import type { PlayerPublic, PublicClueMessage, ServerMessage } from '@openworld/proto';
 import { connectWebSocket } from '../lib/connection.ts';
 import type { Connection, Connector } from '../lib/connection.ts';
 
@@ -9,6 +9,13 @@ export function setConnector(next: Connector): void {
   connector = next;
 }
 
+/** How long the card before a game stays up. */
+let introMs = 1000;
+export function setIntroMs(ms: number): void {
+  introMs = ms;
+}
+let introTimer: ReturnType<typeof setTimeout> | undefined;
+
 type RoundResult = Extract<ServerMessage, { t: 'round_result' }>;
 type Standing = Extract<ServerMessage, { t: 'match_end' }>['standings'][number];
 
@@ -16,15 +23,22 @@ let connection: Connection | undefined;
 
 export const useMatchStore = defineStore('match', {
   state: () => ({
-    phase: 'home' as 'home' | 'connecting' | 'round' | 'waiting' | 'result' | 'final' | 'error',
+    phase: 'home' as 'home' | 'connecting' | 'intro' | 'round' | 'waiting' | 'result' | 'final' | 'error',
     playerId: '',
     bots: 0,
     players: [] as PlayerPublic[],
     round: 0,
     totalRounds: 5,
+    playlist: ['classic', 'classic', 'classic', 'classic', 'classic'] as string[],
+    minigameId: '',
+    inputKind: 'pin' as PublicClueMessage['inputKind'],
+    clueKind: 'image' as PublicClueMessage['kind'],
     mediaKey: '',
+    track: null as [number, number][] | null,
+    aheadMin: 0,
     prompt: '',
     pin: null as { lat: number; lon: number } | null,
+    country: '',
     result: null as RoundResult | null,
     standings: [] as Standing[],
     ended: false,
@@ -32,7 +46,7 @@ export const useMatchStore = defineStore('match', {
   }),
   getters: {
     imageUrl: (s): string => (s.mediaKey ? `/media/${s.mediaKey}.jpg` : ''),
-    canGuess: (s): boolean => s.phase === 'round' && s.pin !== null,
+    canGuess: (s): boolean => s.phase === 'round' && (s.inputKind === 'country' ? s.country !== '' : s.pin !== null),
     myRow: (s) => s.result?.results.find((r) => r.playerId === s.playerId) ?? null,
     myScore(): number {
       return this.myRow?.score ?? 0;
@@ -43,8 +57,9 @@ export const useMatchStore = defineStore('match', {
     isLastRound: (s): boolean => s.round >= s.totalRounds,
   },
   actions: {
-    async play(options: { bots: number; name?: string }) {
+    async play(options: { bots: number; name?: string; playlist?: string[] }) {
       this.reset();
+      if (options.playlist) this.playlist = options.playlist;
       this.phase = 'connecting';
       this.bots = options.bots;
       try {
@@ -64,9 +79,14 @@ export const useMatchStore = defineStore('match', {
       if (this.phase === 'round') this.pin = pin;
     },
 
+    setCountry(code: string) {
+      if (this.phase === 'round') this.country = code;
+    },
+
     submitGuess() {
-      if (!this.canGuess || !this.pin) return;
-      connection?.send({ t: 'guess', round: this.round, guess: { kind: 'pin', lat: this.pin.lat, lon: this.pin.lon } });
+      if (!this.canGuess) return;
+      const guess = this.inputKind === 'country' ? { kind: 'country' as const, country: this.country } : { kind: 'pin' as const, lat: this.pin!.lat, lon: this.pin!.lon };
+      connection?.send({ t: 'guess', round: this.round, guess });
       this.phase = 'waiting';
     },
 
@@ -81,6 +101,7 @@ export const useMatchStore = defineStore('match', {
     },
 
     reset() {
+      clearTimeout(introTimer);
       connection?.close();
       connection = undefined;
       this.$reset();
@@ -94,22 +115,40 @@ export const useMatchStore = defineStore('match', {
     handle(message: ServerMessage) {
       switch (message.t) {
         case 'welcome':
-          connection?.send({ t: 'start_match', minigame: 'classic', rounds: 5, bots: this.bots });
+          connection?.send({ t: 'start_match', playlist: this.playlist as never, bots: this.bots });
           this.playerId = message.playerId;
           break;
         case 'match_started':
           this.players = message.players;
           this.totalRounds = message.rounds;
+          this.playlist = message.playlist;
           break;
-        case 'round_start':
+        case 'round_start': {
+          const clue = message.clue;
+          const newGame = clue.minigameId !== this.minigameId;
           this.round = message.round;
           this.totalRounds = message.total;
-          this.mediaKey = message.clue.mediaKey;
-          this.prompt = message.clue.prompt;
+          this.minigameId = clue.minigameId;
+          this.inputKind = clue.inputKind;
+          this.clueKind = clue.kind;
+          this.mediaKey = clue.kind === 'image' ? clue.mediaKey : '';
+          this.track = clue.kind === 'track' ? clue.points.map(([lat, lon]) => [lat, lon] as [number, number]) : null;
+          this.aheadMin = clue.kind === 'track' ? clue.aheadMin : 0;
+          this.prompt = clue.prompt;
           this.pin = null;
+          this.country = '';
           this.result = null;
-          this.phase = 'round';
+          clearTimeout(introTimer);
+          if (newGame && introMs > 0) {
+            this.phase = 'intro';
+            introTimer = setTimeout(() => {
+              if (this.phase === 'intro') this.phase = 'round';
+            }, introMs);
+          } else {
+            this.phase = 'round';
+          }
           break;
+        }
         case 'round_result':
           this.result = message;
           this.players = message.players;
