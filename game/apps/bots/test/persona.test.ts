@@ -95,14 +95,16 @@ describe('log-normal distance error (through the core Classic bot policy)', () =
       minigameId: 'classic',
       seed: 's',
       mediaKey: 'k'.repeat(32),
-      clue: { id: 'x', lat: 48.8, lon: 2.3, country: 'FR', image: 'x.jpg', licence: 'l', attribution: 'a' },
+      clue: { kind: 'image', id: 'x', lat: 48.8, lon: 2.3, country: 'FR', image: 'x.jpg', licence: 'l', attribution: 'a' },
+      answer: { kind: 'place', lat: 48.8, lon: 2.3, country: 'FR' },
+      credit: { licence: 'l', attribution: 'a' },
     };
     const skill = { pCountry: 1, medianKm: 400, sigmaLog: 0.9, confuse };
     const rng = createRng(77);
     const d = Array.from({ length: 4000 }, () => {
       const g = classic.bot.guess(round, skill, rng);
       if (g.kind !== 'pin') throw new Error('expected a pin');
-      return haversineKm(round.clue.lat, round.clue.lon, g.lat, g.lon);
+      return haversineKm(48.8, 2.3, g.lat, g.lon);
     }).sort((a, b) => a - b);
     const median = d[2000]!;
     expect(median).toBeGreaterThan(340);

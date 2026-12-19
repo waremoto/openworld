@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { classic, generateMatch, haversineKm, getMinigame } from '../src/index.ts';
 import { testPool } from './pool.ts';
+import type { Answer, Round } from '../src/index.ts';
+
+const placeOf = (round: Round): Extract<Answer, { kind: 'place' }> => {
+  if (round.answer.kind !== 'place') throw new Error('not a place answer');
+  return round.answer;
+};
 
 describe('Classic Pin Drop', () => {
   const pool = testPool(30);
@@ -21,13 +27,13 @@ describe('Classic Pin Drop', () => {
 
   it('a perfect guess scores 5000', () => {
     const [round] = generateMatch(classic, 'perfect', 0.5, pool, 1);
-    const { lat, lon } = round!.clue;
+    const { lat, lon } = placeOf(round!);
     expect(classic.score(round!, { kind: 'pin', lat, lon }, 1000)).toBe(5000);
   });
 
   it('scoring is deterministic, monotonic in distance and stays within 0-5000', () => {
     const [round] = generateMatch(classic, 'range', 0.5, pool, 1);
-    const { lat, lon } = round!.clue;
+    const { lat, lon } = placeOf(round!);
     let last = 5001;
     for (const dLat of [0, 0.5, 2, 10, 40, 90]) {
       const guess = { kind: 'pin' as const, lat: Math.max(-90, lat - dLat), lon };
@@ -51,9 +57,16 @@ describe('Classic Pin Drop', () => {
   it('the public clue carries only an opaque media key', () => {
     const [round] = generateMatch(classic, 'view', 0.5, pool, 1);
     const view = classic.clientView(round!);
+    expect(view.kind).toBe('image');
     expect(view.inputKind).toBe('pin');
-    expect(view.mediaKey).toMatch(/^[0-9a-f]{16,}$/);
+    expect(view.kind === 'image' && view.mediaKey).toMatch(/^[0-9a-f]{16,}$/);
     expect(JSON.stringify(view)).not.toContain(round!.clue.id);
+  });
+
+  it('keeps its answer, credit and country on the round, apart from the public clue', () => {
+    const [round] = generateMatch(classic, 'answer', 0.5, pool, 1);
+    expect(round!.answer).toMatchObject({ kind: 'place', country: expect.stringMatching(/^[A-Z]{2}$/) });
+    expect(round!.credit).toEqual({ licence: 'CC-BY-SA-4.0', attribution: 'test fixture' });
   });
 
   it('is registered under its id and haversine matches a known distance', () => {

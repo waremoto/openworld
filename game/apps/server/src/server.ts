@@ -3,12 +3,15 @@ import { createServer as createHttpServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer } from 'ws';
 import type { WebSocket } from 'ws';
-import { generateMatch, getMinigame } from '@openworld/core';
-import { DEFAULT_AI_TAG_MODE, ServerMessageSchema, parseClientMessage } from '@openworld/proto';
+import { generatePlaylist, getMinigame } from '@openworld/core';
+import type { Clue } from '@openworld/core';
+import { DEFAULT_AI_TAG_MODE, OrbitsResponseSchema, ServerMessageSchema, parseClientMessage } from '@openworld/proto';
 import type { AiTagMode, ServerMessage } from '@openworld/proto';
 import { Match } from './match.ts';
 import type { Seat } from './match.ts';
 import { Media } from './media.ts';
+import { loadOrbits } from './orbits.ts';
+import type { LoadedOrbits } from './orbits.ts';
 import { loadPool } from './pool.ts';
 import type { LoadedPool } from './pool.ts';
 
@@ -16,6 +19,8 @@ export interface ServerOptions {
   port?: number;
   host?: string;
   pool?: LoadedPool;
+  /** Element sets: the private Orbit Drop pool and the satellites of the home screen. */
+  orbits?: LoadedOrbits;
   /** `bots.aiTag` feature flag (default `visible`). */
   aiTag?: AiTagMode;
   /** Shared secret that lets a hello with role `bot` through (and receive `bot_hint`). */
@@ -45,6 +50,7 @@ export const DEFAULT_BOT_KEY = 'dev-bot-key';
 
 export async function startServer(options: ServerOptions = {}): Promise<RunningServer> {
   const pool = options.pool ?? loadPool();
+  const orbits = options.orbits ?? loadOrbits();
   const aiTag = options.aiTag ?? DEFAULT_AI_TAG_MODE;
   const botKey = options.botKey ?? DEFAULT_BOT_KEY;
   const media = new Media(pool.dir);
@@ -55,6 +61,11 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
     void (async () => {
       try {
         if (await media.handle(req, res)) return;
+        if (req.url === '/api/orbits') {
+          res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=3600' });
+          res.end(JSON.stringify(OrbitsResponseSchema.parse({ satellites: orbits.home })));
+          return;
+        }
         if (req.url === '/health') {
           res.writeHead(200, { 'content-type': 'application/json' }).end('{"ok":true}');
           return;
@@ -101,13 +112,15 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
 
       switch (msg.t) {
         case 'start_match': {
-          const minigame = getMinigame(msg.minigame);
-          if (!minigame) return fail(ws, 'unknown_minigame', msg.minigame);
+          const playlist = msg.playlist ?? Array.from({ length: msg.rounds }, () => msg.minigame);
+          const unknown = playlist.find((m) => !getMinigame(m));
+          if (unknown) return fail(ws, 'unknown_minigame', unknown);
           if (msg.bots > 0 && !options.spawnBots) return fail(ws, 'bots_unavailable', 'this server has no bot spawner');
           const seed = options.allowSeed && msg.seed ? msg.seed : randomUUID();
+          const clues: Clue[] = [...pool.clues, ...orbits.drop];
           let rounds;
           try {
-            rounds = generateMatch(minigame, seed, 0.5, pool.clues, msg.rounds);
+            rounds = generatePlaylist(playlist, seed, 0.5, clues);
           } catch (error) {
             return fail(ws, 'pool_too_small', (error as Error).message);
           }
@@ -115,12 +128,12 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
           const byKey = new Map(pool.clues.map((c) => [c.id, c] as const));
           const keys: string[] = [];
           for (const r of rounds) {
+            if (r.clue.kind !== 'image') continue;
             media.register(r.mediaKey, byKey.get(r.clue.id)!.image);
             keys.push(r.mediaKey);
           }
           const match = new Match({
             id,
-            minigame,
             rounds,
             expected: 1 + msg.bots,
             aiTagMode: aiTag,

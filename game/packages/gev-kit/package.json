@@ -1,0 +1,15 @@
+{
+  "name": "@openworld/gev-kit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./globe": "./src/globe.ts",
+    "./orbits": "./src/orbits.ts"
+  },
+  "dependencies": {
+    "gods-eye-view": "file:../../.."
+  }
+}

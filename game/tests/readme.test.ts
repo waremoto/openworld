@@ -15,9 +15,19 @@ describe('game/README.md', () => {
   });
 
   it('says how to run the server, the web app, the bots and the simulation', () => {
-    for (const needle of ['npm ci', 'npm test', 'npm run dev -w apps/server', 'npm run dev -w apps/web', 'Play vs bot', 'npm run sim -w apps/bots -- --matches 2000']) {
+    for (const needle of ['npm run setup', 'npm test', 'npm run dev -w apps/server', 'npm run preview -w apps/web', 'Play vs bot', 'npm run sim -w apps/bots -- --matches 2000']) {
       expect(text, `README mentions "${needle}"`).toContain(needle);
     }
+  });
+
+  it('says how to play each game and how to switch to light mode', () => {
+    for (const game of ['Classic', 'Orbit Drop', 'Country Rush']) expect(text, game).toContain(game);
+    for (const needle of ['Light mode', '/?surface=light', '**Map** setting']) expect(text, needle).toContain(needle);
+  });
+
+  it('says that plain npm ci is not enough, and the credits are in the game', () => {
+    expect(text).toMatch(/plain npm ci is not enough/);
+    expect(text).toContain('Credits');
   });
 
   it('every npm script it names exists in the workspace it names', () => {

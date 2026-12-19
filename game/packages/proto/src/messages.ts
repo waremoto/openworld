@@ -19,21 +19,33 @@ const Lon = z.number().min(-180).max(180);
 export const GuessSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('pin'), lat: Lat, lon: Lon }),
   z.object({ kind: z.literal('country'), country: z.string().regex(/^[A-Z]{2}$/) }),
+  z.object({ kind: z.literal('choice'), index: z.number().int().min(0).max(15) }),
+  z.object({ kind: z.literal('side'), side: z.enum(['a', 'b']) }),
 ]);
 export type GuessMessage = z.infer<typeof GuessSchema>;
 
-export const MinigameId = z.enum(['classic', 'country']);
+export const MinigameId = z.enum(['classic', 'country', 'orbit']);
+export type MinigameId = z.infer<typeof MinigameId>;
 
-/** What a player sees before the reveal. No coordinates, ids, source URLs or metadata. */
-export const PublicClueSchema = z
-  .object({
-    minigameId: MinigameId,
-    inputKind: z.enum(['pin', 'choice', 'country', 'tap', 'higherLower']),
-    durationMs: z.number().int().positive(),
-    mediaKey: z.string().regex(/^[0-9a-f]{32}$/),
-    prompt: z.string().max(200),
-  })
-  .strict();
+const LatLonPair = z.tuple([Lat, Lon]);
+
+const InputKindSchema = z.enum(['pin', 'choice', 'country', 'side']);
+const PublicBase = { minigameId: MinigameId, inputKind: InputKindSchema, durationMs: z.number().int().positive(), prompt: z.string().max(200) };
+
+/** What a player sees before the reveal, tagged on `kind`. No answer, ids, names, element sets, times or source URLs. */
+export const PublicClueSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('image'), ...PublicBase, mediaKey: z.string().regex(/^[0-9a-f]{32}$/) }).strict(),
+  z
+    .object({
+      kind: z.literal('track'),
+      ...PublicBase,
+      /** The recent ground track, oldest first; the satellite stopped at the last point. */
+      points: z.array(LatLonPair).min(2).max(200),
+      /** How many minutes after the last point to place it. */
+      aheadMin: z.number().int().min(1).max(60),
+    })
+    .strict(),
+]);
 export type PublicClueMessage = z.infer<typeof PublicClueSchema>;
 
 export const PlayerPublicSchema = z
@@ -64,6 +76,8 @@ export const ClientMessageSchema = z.discriminatedUnion('t', [
       t: z.literal('start_match'),
       minigame: MinigameId.default('classic'),
       rounds: z.number().int().min(1).max(10).default(5),
+      /** A match as a playlist: every round names its own minigame. Replaces `minigame` and `rounds` when given. */
+      playlist: z.array(MinigameId).min(1).max(10).optional(),
       /** Replays a match exactly; the server may refuse it outside dev. */
       seed: z.string().max(64).optional(),
       /** Bot opponents the server fills the match with. */
@@ -83,16 +97,45 @@ export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 
 // ---- server -> client -------------------------------------------------------------------------------------------
 
-export const AnswerSchema = z
+const Credit = { licence: z.string(), attribution: z.string() };
+
+/** The truth, sent only at the reveal. Tagged on `kind`; not every answer has coordinates. */
+export const AnswerSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('place'),
+      lat: Lat,
+      lon: Lon,
+      country: z.string().regex(/^[A-Z]{2}$/).optional(),
+      countryName: z.string().optional(),
+      /** What the thing is called, such as a satellite's name. */
+      label: z.string().max(80).optional(),
+      /** Where a moving answer went, from the last clue point on. */
+      path: z.array(LatLonPair).max(400).optional(),
+      ...Credit,
+    })
+    .strict(),
+  z.object({ kind: z.literal('country'), country: z.string().regex(/^[A-Z]{2}$/), countryName: z.string(), ...Credit }).strict(),
+  z.object({ kind: z.literal('choice'), index: z.number().int().min(0), ...Credit }).strict(),
+  z.object({ kind: z.literal('side'), side: z.enum(['a', 'b']), ...Credit }).strict(),
+]);
+
+/** Element sets for the home screen: satellites that are not in any Orbit Drop pool. */
+export const OrbitsResponseSchema = z
   .object({
-    lat: Lat,
-    lon: Lon,
-    country: z.string().regex(/^[A-Z]{2}$/),
-    countryName: z.string(),
-    licence: z.string(),
-    attribution: z.string(),
+    satellites: z.array(
+      z
+        .object({
+          id: z.string(),
+          name: z.string().max(60),
+          line1: z.string().regex(/^1 /).length(69),
+          line2: z.string().regex(/^2 /).length(69),
+        })
+        .strict(),
+    ),
   })
   .strict();
+export type OrbitsResponse = z.infer<typeof OrbitsResponseSchema>;
 
 export const RoundResultRowSchema = z
   .object({
@@ -110,7 +153,7 @@ export const ServerMessageSchema = z.discriminatedUnion('t', [
     .object({
       t: z.literal('match_started'),
       matchId: z.string(),
-      minigame: MinigameId,
+      playlist: z.array(MinigameId).min(1),
       rounds: z.number().int(),
       players: z.array(PlayerPublicSchema),
     })
@@ -129,7 +172,7 @@ export const ServerMessageSchema = z.discriminatedUnion('t', [
     .object({
       t: z.literal('bot_hint'),
       round: z.number().int().min(1),
-      truth: z.object({ lat: Lat, lon: Lon, country: z.string(), difficulty: z.number() }).strict(),
+      truth: z.object({ lat: Lat, lon: Lon, country: z.string(), difficulty: z.number(), headingDeg: z.number().optional() }).strict(),
     })
     .strict(),
   z.object({ t: z.literal('guess_locked'), round: z.number().int().min(1), playerId: z.string() }).strict(),
