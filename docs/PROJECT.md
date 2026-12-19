@@ -40,8 +40,8 @@ as a dependency; the game lives in `game/`. Plan: [research/openworld-plan-v2-20
 | Milestone | Status | Notes |
 |---|---|---|
 | Goal 1: recon, core, single-player Classic, first bots | ✅ Merged 2026-12-11 (Orkest B, MM-215; chosen over four other runs, see OW-D9) | [../GOAL.md](../GOAL.md); plan phases 0 and 1 (single-player part) |
-| Goal 2a: the planet (globe, descent, Orbit Drop, wider contract) | ⏳ Next | [ticket](research/goal-2-planet-2026-12-12.md) |
-| Goals 2b, 2c: solo Gauntlet, Live Cam | ⏳ Pending | [draft tickets](research/goal-2-next-tickets-2026-12-12.md) |
+| Goal 2a: the planet (globe, descent, Orbit Drop, wider contract) | ✅ Merged 2026-12-18 (Orkest, MM-250, run `run/mm-250-c06a8cf0`, tracker OW-2; merge `55961e47f`, by hand: four harness install files conflicted, main's side kept) | [ticket](research/goal-2-planet-2026-12-12.md); 202 unit tests and 11 Playwright tests pass on the merged head, and it plays by hand (Classic with the descent, Orbit Drop) |
+| Goals 2b, 2c: solo Gauntlet, Live Cam | ⏳ Next (2b) | [draft tickets](research/goal-2-next-tickets-2026-12-12.md) |
 | Goal 3: multiplayer and bot roster | ⏳ Pending | [plan v2](research/openworld-plan-v2-2026-12-12.md) §9 |
 
 ## Decisions in force
